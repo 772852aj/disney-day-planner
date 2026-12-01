@@ -169,6 +169,28 @@ def main():
             has = page.locator("#view").inner_text().strip() != "" or tab == "map"
             check(f"{tab.capitalize()} tab shows content", has)
         check("Map tab shows a map or a plain notice", page.locator("#map, .leaflet-container, .notice").count() > 0)
+        page.evaluate("A.tab('eat')")
+        page.wait_for_timeout(250)
+        eat = page.evaluate("""() => {
+          const t = document.querySelector('#view').innerText;
+          const el = document.querySelector('#view .eat .chip, #view .eat .btn');
+          const r = el ? el.getBoundingClientRect() : { height: 0, width: 0 };
+          const tabs = [...document.querySelectorAll('.tabs button')];
+          const bar = document.querySelector('.tabs').getBoundingClientRect();
+          const last = tabs[tabs.length - 1].getBoundingClientRect();
+          return { listed: t.includes('Plaza Inn') && t.includes('Confirm this with the cast member'), suggested: t.toLowerCase().includes('suggested'), h: r.height, w: r.width, n: tabs.length, overflow: last.right > bar.right + 1, th: tabs[0].getBoundingClientRect().height };
+        }""")
+        check("Eat tab lists a Disneyland counter and tells you to confirm at the counter", eat["listed"] and eat["suggested"], str(eat))
+        check("Eat controls and the tab bar are at least 44px and six tabs fit", eat["h"] >= 44 and eat["w"] >= 44 and eat["th"] >= 44 and eat["n"] == 6 and not eat["overflow"], str(eat))
+        page.evaluate("A.eatSet('day','fri'); A.eatSet('park','dca')")
+        page.wait_for_timeout(150)
+        fri = page.evaluate("() => document.querySelector('#view').innerText")
+        check("Friday filter shows California Adventure food and not Plaza Inn", "Pym Test Kitchen" in fri and "Plaza Inn" not in fri, fri[:180])
+        page.evaluate("A.setNow(600); A.tab('now')")
+        page.wait_for_timeout(200)
+        coffee = page.evaluate("() => document.querySelector('#view').innerText")
+        check("Mid-morning Now tab suggests a coffee", "coffee" in coffee.lower() and "Confirm this with the cast member" in coffee, coffee[:240])
+        page.evaluate("A.setNow(null); A.eatSet('day','auto'); A.eatSet('park','auto'); A.tab('now')")
 
         # Feedback is disabled in this copy: the button stays hidden and nothing is posted.
         page.evaluate("A.tab('settings')")
@@ -206,6 +228,61 @@ def main():
             print("SKIP  Map loads under the security policy and integrity hash  (no network to the CDN)")
         else:
             check("Map library loads under the security policy and integrity hash", page.evaluate("() => !!window.L") and page.locator(".leaflet-container").count() == 1)
+        catalog = page.evaluate("""() => {
+          const bad = [];
+          (DDK.FOOD || []).forEach(f => (f.items || []).forEach(it => {
+            ['egg', 'dairy'].forEach(a => { if (it[a] === 'free') bad.push(f.id + ' ' + it.name); });
+            if (!['contains', 'likely', 'unknown', 'free'].includes(it.egg) || !['contains', 'likely', 'unknown', 'free'].includes(it.dairy)) bad.push('value ' + f.id);
+          }));
+          const fri = DDK.showsOn('2026-12-04').map(s => s.id);
+          const sat = DDK.showsOn('2026-12-05').map(s => s.id);
+          const woc = (DDK.showsOn('2026-12-04').find(s => s.id === 'h-woc') || {}).times || [];
+          const pins = (DDK.FOOD || []).filter(f => DDK.GEO[f.id] && DDK.GEO[f.id].length === 2).map(f => f.id);
+          const copied = (() => { const p = DDK.defaultProfile(); p.people = [{ id: 'p1', name: 'Paula', kid: false, allergies: [] }, { id: 'p2', name: 'Sam', kid: true, age: 1, inches: 30, allergies: ['egg', 'dairy'] }]; return DDK.build(p).PEOPLE.p2.allergies; })();
+          let rejected = false; try { const p = DDK.defaultProfile(); p.people = [{ id: 'p1', name: 'Ana', kid: false, allergies: ['peanut'] }]; DDK.build(p); } catch (e) { rejected = true; }
+          return { places: (DDK.FOOD || []).length, shows: (DDK.SEASON_SHOWS || []).length, bad, friViva: fri.includes('h-viva'), satViva: sat.includes('h-viva'), mirabelFri: fri.includes('h-mirabel'), mirabelSat: sat.includes('h-mirabel'), woc, pins: pins.length, copied, rejected, allergies: DDK.defaultProfile().people[0].allergies };
+        }""")
+        check("Food list has a pin and an allergen value for every place, and nothing is marked free", catalog["places"] >= 12 and catalog["pins"] == catalog["places"] and catalog["bad"] == [], str(catalog["bad"])[:180])
+        check("Friday shows include Mirabel and not Viva Navidad, and Saturday is the reverse", catalog["mirabelFri"] and not catalog["mirabelSat"] and not catalog["friViva"] and catalog["satViva"] and catalog["shows"] >= 14, str(catalog))
+        check("World of Color keeps the posted 9:00 and 10:15 pm times", catalog["woc"] == [21 * 60, 22 * 60 + 15], str(catalog["woc"]))
+        check("Allergies on a person are kept, and an unknown allergen is rejected", catalog["copied"] == ["egg", "dairy"] and catalog["rejected"] and catalog["allergies"] == [], str(catalog["copied"]))
+        page.evaluate("A.tab('settings')")
+        page.wait_for_timeout(200)
+        check("Settings lists egg and dairy for each person", page.locator("#view .alg", has_text="Egg").count() >= 1 and page.locator("#view .alg", has_text="Dairy").count() >= 1)
+        page.evaluate("A.allergy('p2', 'dairy', true)")
+        saved_alg = page.evaluate("() => { const p = JSON.parse(localStorage.getItem('dd-profile')).people.find(x => x.id === 'p2'); return p && p.allergies; }")
+        check("An allergy saved in Settings is written into the profile", saved_alg == ["dairy"], str(saved_alg))
+        shows = page.evaluate("""() => {
+          const order = JSON.parse(localStorage.getItem('dd-state')).order;
+          const season = DD.BONUS.filter(b => b.season).map(b => b.id);
+          A.add('h-parade');
+          const added = JSON.parse(localStorage.getItem('dd-state')).order.includes('h-parade');
+          A.remove('h-parade');
+          const removed = !JSON.parse(localStorage.getItem('dd-state')).order.includes('h-parade');
+          A.save('f-plaza');
+          const saved = JSON.parse(localStorage.getItem('dd-state')).saved['f-plaza'] === true;
+          A.save('f-plaza');
+          A.useFor('lunch', 'f-plaza');
+          const used = (DD.PLAN.find(i => i.id === 'lunch') || {}).title;
+          A.useFor('lunch', 'f-plaza');
+          const back = (DD.PLAN.find(i => i.id === 'lunch') || {}).title;
+          const sat = DDK.defaultProfile();
+          sat.date = '2026-12-05'; sat.park = 'disneyland';
+          sat.people = [{ id: 'p1', name: 'Paula', kid: false, allergies: [] }, { id: 'p2', name: 'Sam', kid: true, age: 1, inches: 39, allergies: ['egg', 'dairy'] }];
+          sat.bookings = [{ id: 'bk1', title: 'Plaza Inn', placeId: 'f-plaza', land: 'ms', at: 10 * 60 + 20, dur: 60, link: DDK.FOOD_BY_ID['f-plaza'].link }];
+          const day = DDK.build(sat);
+          const bk = day.PLAN.find(i => i.id === 'bk1');
+          const fri = DDK.defaultProfile();
+          fri.date = '2026-12-04'; fri.park = 'dca'; fri.people = sat.people;
+          const dca = DDK.build(fri);
+          return { season: season.length, already: season.some(id => order.includes(id)), added, removed, saved, used, back,
+            at: bk && bk.fixedAt, lock: bk && bk.lock, vivaIn: day.PLAN.concat(day.BONUS).some(i => i.id === 'h-viva'),
+            paradeOff: !day.PLAN.some(i => i.id === 'h-parade') && day.BONUS.some(i => i.id === 'h-parade'),
+            friOff: !dca.PLAN.some(i => i.season) };
+        }""")
+        check("Holiday shows stay off the plan until you add one", shows["season"] > 0 and not shows["already"] and shows["added"] and shows["removed"] and shows["paradeOff"] and shows["friOff"], str(shows))
+        check("A save and a lunch pick update the shared plan and can be undone", shows["saved"] and shows["used"] == "Plaza Inn" and shows["back"] == "Lunch in Toontown", str(shows))
+        check("Saturday's Plaza Inn reservation is a locked 10:20 stop, and Viva Navidad is not inserted", shows["at"] == 10 * 60 + 20 and shows["lock"] and not shows["vivaIn"], str(shows))
         check("No errors on the seeded phone", not [e for e in errs2 if not (st2["cdn_offline"] and "cdnjs" in e)], "; ".join(errs2[:3]))
         ctx.close()
 
@@ -548,9 +625,14 @@ def main():
         check("Setup offers a time to switch parks, defaulting to the planner's choice", page.locator("[data-k='hop.at']").count() == 1 and page.input_value("[data-k='hop.at']") == "")
         page.fill("[data-k=date]", "2027-03-15")
         saw_parks = []
+        saw_alg = False
+        saw_book = False
         for _ in range(8):
             if page.locator("[data-k='people.0.name']").count():
                 page.fill("[data-k='people.0.name']", "Ana")
+                saw_alg = page.locator("[data-alg='0:egg']").count() == 1 and page.locator("[data-alg='0:dairy']").count() == 1
+            if page.locator("[data-k=lunch]").count():
+                saw_book = page.locator("[data-book=place]").count() == 1
             saw_parks += page.locator("#setup .grp.park").all_inner_texts()
             if page.locator("[data-nav=finish]").count():
                 page.locator("[data-nav=finish]").click()
@@ -559,6 +641,8 @@ def main():
             page.wait_for_timeout(120)
         page.wait_for_selector(".tabs button", timeout=15000)
         until(page, "() => !!window.DD")
+        check("Setup asks about egg and dairy allergies", saw_alg)
+        check("Setup can record a dining reservation", saw_book)
         check("The must-do list shows both parks on a hopping day", saw_parks == ["Disney California Adventure Park", "Disneyland Park"], str(saw_parks))
         got = page.evaluate("({ first: DD.FIRST, second: DD.SECOND, hop: DD.PLAN.some(i => i.id === 'hop'), at: DD.HOP_AT })")
         check("Setup saves a California Adventure start with a hop to Disneyland", got["first"] == "dca" and got["second"] == "disneyland" and got["hop"] and got["at"] is not None, str(got))

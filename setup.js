@@ -62,6 +62,11 @@ window.DDSetup = (function () {
               <label class="sfield">Height<select data-k="people.${i}.inches" data-t="numOrNull" data-redraw="1"><option value="">Estimate it</option>${Array.from({ length: 39 }, (_, h) => 28 + h).map(h => `<option value="${h}" ${p.inches === h ? "selected" : ""}>${h} in</option>`).join("")}</select></label>
             </div>
             ${!p.inches && p.age != null ? `<p class="lead" style="margin:0;font-size:13px">Estimated at about ${K.estimateInches(p.age)} in. Measure before you go if a ride limit matters.</p>` : ""}` : ""}
+            <div class="algrow" role="group" aria-label="Allergies">
+              <label class="alg"><input type="checkbox" data-alg="${i}:egg" ${(p.allergies || []).includes("egg") ? "checked" : ""}> Egg</label>
+              <label class="alg"><input type="checkbox" data-alg="${i}:dairy" ${(p.allergies || []).includes("dairy") ? "checked" : ""}> Dairy</label>
+            </div>
+            <p class="lead" style="margin:0;font-size:13px">Optional. The food list uses this, and you still confirm every order at the counter.</p>
           </div>`).join("")}
         <button class="btn" data-add="1">+ Add another person</button>`,
       check: () => {
@@ -84,8 +89,13 @@ window.DDSetup = (function () {
         <div class="two">
           <label class="sfield">Lunch around<select data-k="lunch" data-t="num">${timeOpts(T(11, 0), T(13, 30), 30, S.lunch)}</select></label>
           <label class="sfield">Dinner around<select data-k="dinner" data-t="num">${timeOpts(T(16, 30), T(19, 0), 30, S.dinner)}</select></label>
-        </div>`,
-      check: () => { if (S.dinner - S.lunch < 240) return "Leave at least four hours between lunch and dinner."; },
+        </div>
+        ${bookFields()}`,
+      check: () => {
+        if (S.dinner - S.lunch < 240) return "Leave at least four hours between lunch and dinner.";
+        const b = S.bookings && S.bookings[0];
+        if (b && b.title && typeof b.at !== "number") return "Enter the time for the reservation.";
+      },
     },
     {
       eyebrow: "Step 4 of 5", title: "Your must-do <em>rides</em>",
@@ -123,12 +133,23 @@ window.DDSetup = (function () {
     },
   ];
 
+  const hhmm = mins => { if (typeof mins !== "number" || !isFinite(mins)) return ""; const h = Math.floor(mins / 60), m = mins % 60; return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0"); };
+  function bookFields() {
+    const places = (K.FOOD || []).filter(f => dayParks().includes(f.park));
+    const cur = (S.bookings && S.bookings[0]) || {};
+    return `<label class="sfield">A dining reservation
+        <select data-book="place"><option value="" ${cur.placeId ? "" : "selected"}>None</option>${places.map(f => `<option value="${esc(f.id)}" ${cur.placeId === f.id ? "selected" : ""}>${esc(f.place)}</option>`).join("")}</select>
+        <small>Optional. It stays locked on the day at the time you enter. A character meal may not match the regular menu.</small>
+      </label>
+      ${cur.placeId ? `<label class="sfield">Reservation time<input type="time" data-book="at" value="${hhmm(cur.at)}"></label>` : ""}`;
+  }
   function recap() {
     const d = S.date ? new Date(S.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : "your day";
     const kids = S.people.filter(p => p.kid).length, ad = S.people.length - kids;
     const where = S.hop.to ? `${K.PARKS[S.park].short}, then ${K.PARKS[S.hop.to].short}` : K.PARKS[S.park].name;
     const when = S.hop.to ? `<br>Switch parks ${S.hop.at == null ? "when the planner chooses" : "around " + K.fmtT(S.hop.at)}` : "";
-    return `<b>${esc(where)}</b>, ${esc(d)}${when}<br>${ad} adult${ad === 1 ? "" : "s"}${kids ? ` and ${kids} child${kids === 1 ? "" : "ren"}` : ""}<br>In the gate about <b>${K.fmtT(S.arrive + 30)}</b>, out by <b>${K.fmtT(S.leave)}</b><br>${S.nap.on ? `Break around ${K.fmtT(S.nap.start)}` : "No nap or break"}, lunch ${K.fmtT(S.lunch)}, dinner ${K.fmtT(S.dinner)}<br>${mustToday().length} must-do ${mustToday().length === 1 ? "stop" : "stops"}${S.multiPass ? ", Lightning Lane Multi Pass" : ""}`;
+    const b = S.bookings && S.bookings[0] && S.bookings[0].title && typeof S.bookings[0].at === "number" ? `<br>Reservation: ${esc(S.bookings[0].title)} at ${esc(K.fmtT(S.bookings[0].at))}` : "";
+    return `<b>${esc(where)}</b>, ${esc(d)}${when}<br>${ad} adult${ad === 1 ? "" : "s"}${kids ? ` and ${kids} child${kids === 1 ? "" : "ren"}` : ""}<br>In the gate about <b>${K.fmtT(S.arrive + 30)}</b>, out by <b>${K.fmtT(S.leave)}</b><br>${S.nap.on ? `Break around ${K.fmtT(S.nap.start)}` : "No nap or break"}, lunch ${K.fmtT(S.lunch)}, dinner ${K.fmtT(S.dinner)}${b}<br>${mustToday().length} must-do ${mustToday().length === 1 ? "stop" : "stops"}${S.multiPass ? ", Lightning Lane Multi Pass" : ""}`;
   }
 
   /* ---------- rendering ---------- */
@@ -167,7 +188,12 @@ window.DDSetup = (function () {
     }));
     root.querySelectorAll("[data-rm]").forEach(b => b.addEventListener("click", () => { S.people.splice(+b.getAttribute("data-rm"), 1); rerenderKeepScroll(); }));
     const add = root.querySelector("[data-add]");
-    if (add) add.addEventListener("click", () => { const n = S.people.reduce((m, p) => Math.max(m, +String(p.id).replace(/\D/g, "") || 0), 0) + 1; S.people.push({ id: "p" + n, name: "", kid: false, age: null, inches: null }); rerenderKeepScroll(); });
+    if (add) add.addEventListener("click", () => { const n = S.people.reduce((m, p) => Math.max(m, +String(p.id).replace(/\D/g, "") || 0), 0) + 1; S.people.push({ id: "p" + n, name: "", kid: false, age: null, inches: null, allergies: [] }); rerenderKeepScroll(); });
+    root.querySelectorAll("[data-alg]").forEach(el => el.addEventListener("change", () => {
+      const parts = el.getAttribute("data-alg").split(":"); const p = S.people[+parts[0]]; if (!p) return;
+      const cur = new Set(p.allergies || []); if (el.checked) cur.add(parts[1]); else cur.delete(parts[1]);
+      p.allergies = ["egg", "dairy"].filter(a => cur.has(a));
+    }));
     root.querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => {
       const id = b.getAttribute("data-pick"); const i = S.mustDo.indexOf(id);
       if (i >= 0) S.mustDo.splice(i, 1); else S.mustDo.push(id);
@@ -175,6 +201,18 @@ window.DDSetup = (function () {
     }));
     root.querySelectorAll("[data-hop]").forEach(b => b.addEventListener("change", () => { S.hop.to = b.checked ? other(S.park) : ""; err = ""; rerenderKeepScroll(); }));
     root.querySelectorAll("[data-occ]").forEach(b => b.addEventListener("click", () => { S.occasion.type = b.getAttribute("data-occ"); rerenderKeepScroll(); }));
+    root.querySelectorAll("[data-book]").forEach(el => el.addEventListener("change", () => {
+      const key = el.getAttribute("data-book");
+      const cur = (S.bookings && S.bookings[0]) || { id: "bk1", title: "", placeId: "", land: "", at: null, dur: 60 };
+      if (key === "place") {
+        const f = K.FOOD_BY_ID && K.FOOD_BY_ID[el.value];
+        S.bookings = f ? [{ id: "bk1", title: f.place, placeId: f.id, land: f.land, at: cur.placeId === f.id ? cur.at : null, dur: 60, link: f.link }] : [];
+      } else if (key === "at" && S.bookings && S.bookings[0]) {
+        const m = /^(\d{2}):(\d{2})$/.exec(el.value || "");
+        S.bookings[0].at = m ? (+m[1]) * 60 + (+m[2]) : null;
+      }
+      err = ""; rerenderKeepScroll();
+    }));
     root.querySelectorAll("[data-nav]").forEach(b => b.addEventListener("click", () => {
       const a = b.getAttribute("data-nav");
       if (a === "cancel") return opts.onCancel();
@@ -188,7 +226,9 @@ window.DDSetup = (function () {
       // finish
       for (let i = 0; i < SCREENS.length - 1; i++) { const e2 = SCREENS[i].check(); if (e2) { step = i; err = e2; return render(); } }
       const profile = clone(S);
+      profile.people.forEach(p => { p.allergies = ["egg", "dairy"].filter(a => (p.allergies || []).includes(a)); });
       const parksToday = [profile.park].concat(profile.hop.to ? [profile.hop.to] : []);
+      profile.bookings = (profile.bookings || []).filter(b => b && b.title && b.land && typeof b.at === "number" && parksToday.includes(K.parkOf(b.land)));
       profile.mustDo = profile.mustDo.filter(id => K.CATALOG.some(c => c.id === id && parksToday.includes(K.parkOf(c.land))));
       if (!profile.hop.to) profile.hop.at = null;
       if (profile.occasion.type !== "birthday") profile.occasion.forId = "all";

@@ -6,7 +6,7 @@ A static, no-build web app (vanilla JS, Leaflet from a CDN) that plans one day a
 
 1. Ask, in plain English, one short group at a time:
    - Park (`disneyland` or `dca`), whether they are park hopping to the other one (and roughly when, or let the planner choose), and visit date.
-   - Who is coming: first names, which are children, children's ages, and heights if known.
+   - Who is coming: first names, which are children, children's ages, heights if known, and egg or dairy allergies if known.
    - Arrival time and when they want to be out of the park.
    - Nap or quiet break (yes or no, earliest start, length), and lunch and dinner times.
    - Must-do rides (names from `catalog.js`), and any special occasion (birthday, anniversary, first visit, other).
@@ -21,12 +21,12 @@ Keep every message plain. The user is probably not a developer.
 
 ## How the code fits together
 
-- `catalog.js` holds park data for both parks: `LANDS` (each with its `park`), walking minutes (`WALK`, one graph for the resort; the two gates are joined by one Esplanade edge), `PARKS` (gate, tour order, live feed id and fixed-stop pins per park), and `CATALOG` (each ride, show, meet, meal, break with land, duration, priority, `minInches`, `ll` for Lightning Lane, `window` for open hours).
+- `season.js` holds `DDK.FOOD` and `DDK.SEASON_SHOWS`, transcribed from the family's notes. Allergen value `free` is only for an official Disney source. `catalog.js` holds park data for both parks: `LANDS` (each with its `park`), walking minutes (`WALK`, one graph for the resort; the two gates are joined by one Esplanade edge), `PARKS` (gate, tour order, live feed id and fixed-stop pins per park), and `CATALOG` (each ride, show, meet, meal, break with land, duration, priority, `minInches`, `ll` for Lightning Lane, `window` for open hours).
 - `planner.js`: `DDK.build(profile)` returns the day (`PLAN`, `BONUS`, `PEOPLE`, `START`, `GEO`...). Fixed stops (gate, meals, nap, exit, and the `hop` stop on a hopping day) are added here, worded per park in `FIXED`. Must-dos get priority 5. On a hopping day, stops before the hop are all in the first park and stops after it in the second; `profile.hop` is `{ to, at }` (`at: null` lets the planner split the day by the stops picked).
-- `app.js` is the schedule engine (`compute`, `place`, `run`) plus the UI. It reads `window.DD`, which `main.js` sets from the saved profile before loading `app.js`.
+- `app.js` is the schedule engine (`compute`, `place`, `run`) plus the UI, including the Eat tab. It reads `window.DD`, which `main.js` sets from the saved profile before loading `app.js`. Food places for today's parks are bonus stops with kind `food`, left out of Add a stop, swap, and the default map pins.
 - `waits.js` fetches live ride waits from ThemeParks.wiki, on the visit day only, one feed per park in the day. `app.js` shows them as chips and `liveDur` swaps them in for the catalog length of standby rides starting in the next 2 hours. The credit link is required wherever waits show. Its host is in the `connect-src` of `vercel.json`.
 - `setup.js` is the onboarding. `main.js` decides setup versus plan, and handles `#join=` invite links.
-- State lives in local storage: `dd-profile` (setup answers), `dd-state` (done and skipped marks, order), `dd-local` (current tab, map style), `dd-sync` (optional sharing settings), `dd-intro` (animation throttle).
+- State lives in local storage: `dd-profile` (setup answers, including `people[].allergies` and `bookings`), `dd-state` (done and skipped marks, order, `saved`, `mealPick`), `dd-local` (current tab, map style), `dd-sync` (optional sharing settings), `dd-intro` (animation throttle). `saved` and `mealPick` ride inside the synced plan state. Do not add a table for them.
 
 ## Changing things
 

@@ -18,10 +18,11 @@ The people in the screenshots are a made-up family.
 
 ## What you get
 
-- A setup flow on first open: park, park hopping and date, who is coming (names, kids' ages and heights), nap or break time, must-do rides, and any special occasion.
+- A setup flow on first open: park, park hopping and date, who is coming (names, kids' ages and heights, and egg or dairy allergies if you know them), nap or break time, must-do rides, and any special occasion. Allergies are a reminder for the counter. They are not an official allergen list.
 - A plan built from those answers. A birthday adds a celebration button stop and a treat stop.
 - Park hopping: turn it on in setup and the plan walks you across the Esplanade to the other park, at a time you pick or one the planner picks to split the day fairly. Rides you add later go into the part of the day spent in their own park.
-- Five tabs: **Now** (what to do next), **Day** (the whole plan), **Map** (the route and walking time), **Family** (who can ride what), and **Settings**.
+- Six tabs: **Now** (what to do next, including a food suggestion when it is time for lunch or coffee, and holiday shows you can add), **Day** (the whole plan), **Map** (the route and walking time), **Eat** (kid food and coffee from the notes, with the price that was in the photo, a save button, and a way to use a place for lunch or dinner), **Family** (who can ride what), and **Settings**.
+- A dining reservation, if you enter one during setup, stays locked at that time. Holiday shows are listed and stay off the plan until you add one. Saves and meal choices are shared with the group along with the rest of the plan.
 - Everything stays on your phone. There is no account and no server.
 - Optional: share the plan and live locations with the rest of your group (see below). This is off until you set it up.
 
