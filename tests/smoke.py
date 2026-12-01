@@ -172,7 +172,7 @@ def main():
         check("Setup starts with empty storage", page.locator("[data-nav=next]").count() == 1)
         for _ in range(12):
             if page.locator("[data-k=date]").count():
-                page.fill("[data-k=date]", "2027-03-15")
+                page.fill("[data-k=date]", "2026-12-04")
             if page.locator("[data-k='people.0.name']").count():
                 page.fill("[data-k='people.0.name']", "Ana")
             nxt = page.locator("[data-nav=next]")
