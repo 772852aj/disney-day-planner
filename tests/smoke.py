@@ -169,6 +169,28 @@ def main():
             has = page.locator("#view").inner_text().strip() != "" or tab == "map"
             check(f"{tab.capitalize()} tab shows content", has)
         check("Map tab shows a map or a plain notice", page.locator("#map, .leaflet-container, .notice").count() > 0)
+        page.evaluate("A.tab('eat')")
+        page.wait_for_timeout(250)
+        eat = page.evaluate("""() => {
+          const t = document.querySelector('#view').innerText;
+          const el = document.querySelector('#view .eat .chip, #view .eat .btn');
+          const r = el ? el.getBoundingClientRect() : { height: 0, width: 0 };
+          const tabs = [...document.querySelectorAll('.tabs button')];
+          const bar = document.querySelector('.tabs').getBoundingClientRect();
+          const last = tabs[tabs.length - 1].getBoundingClientRect();
+          return { listed: t.includes('Plaza Inn') && t.includes('Confirm this with the cast member'), suggested: t.toLowerCase().includes('suggested'), h: r.height, w: r.width, n: tabs.length, overflow: last.right > bar.right + 1, th: tabs[0].getBoundingClientRect().height };
+        }""")
+        check("Eat tab lists a Disneyland counter and tells you to confirm at the counter", eat["listed"] and eat["suggested"], str(eat))
+        check("Eat controls and the tab bar are at least 44px and six tabs fit", eat["h"] >= 44 and eat["w"] >= 44 and eat["th"] >= 44 and eat["n"] == 6 and not eat["overflow"], str(eat))
+        page.evaluate("A.eatSet('day','fri'); A.eatSet('park','dca')")
+        page.wait_for_timeout(150)
+        fri = page.evaluate("() => document.querySelector('#view').innerText")
+        check("Friday filter shows California Adventure food and not Plaza Inn", "Pym Test Kitchen" in fri and "Plaza Inn" not in fri, fri[:180])
+        page.evaluate("A.setNow(600); A.tab('now')")
+        page.wait_for_timeout(200)
+        coffee = page.evaluate("() => document.querySelector('#view').innerText")
+        check("Mid-morning Now tab suggests a coffee", "coffee" in coffee.lower() and "Confirm this with the cast member" in coffee, coffee[:240])
+        page.evaluate("A.setNow(null); A.eatSet('day','auto'); A.eatSet('park','auto'); A.tab('now')")
 
         # Feedback is disabled in this copy: the button stays hidden and nothing is posted.
         page.evaluate("A.tab('settings')")

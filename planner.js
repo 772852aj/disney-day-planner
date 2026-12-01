@@ -256,10 +256,17 @@
     const PLAN = out;
     const inPlan = new Set(PLAN.map(p => p.id));
     const BONUS = items.filter(i => !inPlan.has(i.id));
+    // Food stays out of the automatic day (priority 1, added after the chooser). The Eat tab lists every place. The map only pins places in today's parks.
+    (K.FOOD || []).filter(f => dayParks.includes(f.park)).forEach(f => {
+      if (inPlan.has(f.id) || BONUS.some(b => b.id === f.id)) return;
+      BONUS.push({ id: f.id, kind: "food", title: f.place, land: f.land, dur: 25, priority: 1, icon: (f.kinds || []).includes("coffee") && !(f.kinds || []).includes("food") ? "☕" : "🍽️",
+        link: f.link, note: (f.note ? f.note + " " : "") + (K.FOOD_CONFIRM || ""), who: ALL.slice(), food: true });
+    });
 
     /* ---- geo: only the parks in today's plan ---- */
     const G = {};
     items.forEach(i => { if (GEO[i.id]) G[i.id] = GEO[i.id]; });
+    (K.FOOD || []).filter(f => dayParks.includes(f.park)).forEach(f => { if (GEO[f.id]) G[f.id] = GEO[f.id]; });
     const pg = park => PARKS[park].geo;
     ["gate", "ll1", "occasion", "treat"].forEach(k => { G[k] = pg(first)[k]; });
     if (!hop) ["ll2", "ll3"].forEach(k => { G[k] = pg(first)[k]; }); // on a hopping day the app moves these bookings in time, so a fixed pin could sit in the wrong park
@@ -274,7 +281,7 @@
 
     return {
       PROFILE: P, DAY: P.date, START: arrive, GROUP: (P.groupName || "").trim(), OCC,
-      IMG: {}, T, parkNow: K.parkNow, PEOPLE, ALL, ADULTS, KIDS, LANDS, WALK, PLAN, BONUS, LL_ORDER, DL, GEO: G, LAND_GEO: LG,
+      IMG: {}, T, parkNow: K.parkNow, PEOPLE, ALL, ADULTS, KIDS, LANDS, WALK, PLAN, BONUS, FOOD: K.FOOD || [], LL_ORDER, DL, GEO: G, LAND_GEO: LG,
       MULTI: !!P.multiPass,
       PARKS: dayParks, FIRST: first, SECOND: second, HOP_AT: hopAt, START_LAND: PARKS[first].gate, PARK_INFO: PARKS, parkOf,
       PARK_LABEL: second ? `${PARKS[first].short} and ${PARKS[second].short}` : PARKS[first].name,

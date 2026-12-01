@@ -26,7 +26,7 @@
     holdUntil: null, llReturn: {}, profile: D.PROFILE, updatedAt: null,
   });
   let state = blank();
-  let local = { nowOverride: null, tab: "now", remoteAt: null, syncStatus: SYNC_ON ? "…" : "this phone", base: CFG.disneyMapTiles === false ? "street" : "park" };
+  let local = { nowOverride: null, tab: "now", remoteAt: null, syncStatus: SYNC_ON ? "…" : "this phone", base: CFG.disneyMapTiles === false ? "street" : "park", eatPark: "auto", eatDay: "auto", eatKind: "all" };
   try {
     const cached = localStorage.getItem("dd-state"); if (cached) state = { ...blank(), ...JSON.parse(cached) };
     const l = localStorage.getItem("dd-local"); if (l) local = { ...local, ...JSON.parse(l) };
@@ -397,6 +397,12 @@
     liveWaits(on) { local.liveWaits = !!on; persistLocal(); W.refresh(); render(); },
     setNow(v) { local.nowOverride = v; persistLocal(); render(); },
     tab(t) { local.tab = t; persistLocal(); render(); },
+    eatSet(k, v) {
+      if (k === "park" && ["auto", "all", "dca", "disneyland"].includes(v)) local.eatPark = v;
+      if (k === "day" && ["auto", "all", "fri", "sat"].includes(v)) local.eatDay = v;
+      if (k === "kind" && ["all", "kids", "coffee", "snack", "safe", "near", "rain"].includes(v)) local.eatKind = v;
+      persistLocal(); render();
+    },
     toggleDone() { local.showDone = !local.showDone; persistLocal(); render(); },
     openRow(id) { local.openRow = local.openRow === id ? null : id; persistLocal(); render(); },
     swapModal(id) { modal = { id, f: "best", all: false, other: false }; renderModal(); },
@@ -484,7 +490,7 @@
       return `<button class="whochip ${on ? "on" : ""} ${ok ? "" : "no"}" ${editable && ok ? `onclick="A.toggleWho('${aid(item.id)}','${aid(p)}')"` : "disabled"} title="${ok ? "" : "too short for this ride"}">${avatar(p, 40)}<span>${esc(D.PEOPLE[p].name)}</span></button>`;
     }).join("")}</div>`;
   }
-  const KIND = { ride: "Ride", show: "Show", meet: "Character meet", meal: "Meal", treat: "Treat", break: "Break", travel: "Travel", task: "To do" };
+  const KIND = { ride: "Ride", show: "Show", meet: "Character meet", meal: "Meal", treat: "Treat", break: "Break", travel: "Travel", task: "To do", food: "Food" };
   const kindTag = item => KIND[item.kind] ? `<span class="tag kind k-${item.kind}">${KIND[item.kind]}</span>` : "";
   /* Live wait chip, note and credit. Nothing at all when there is no fresh data, the switch is off, or it is not the visit day. */
   function waitInfo(item) {
@@ -517,7 +523,7 @@
     const rows = R.rows.filter(r => r.id !== "exit"), idx = rows.findIndex(r => r.id === id);
     const prev = idx > 0 ? rows[idx - 1] : null, prevLand = prev ? (ITEMS[prev.id].endLand || ITEMS[prev.id].land) : ITEMS[id].land;
     const exit0 = R.rows.find(r => r.id === "exit"), end0 = exit0 ? exit0.end : 0;
-    const cands = D.BONUS.concat(D.PLAN).filter(b => b.id !== id && !b.lock && (!state.order.includes(b.id) || state.statuses[b.id] === "skipped") )
+    const cands = D.BONUS.concat(D.PLAN).filter(b => b.kind !== "food" && b.id !== id && !b.lock && (!state.order.includes(b.id) || state.statuses[b.id] === "skipped") )
       .map(b => {
         const cross = crossPark(id, b.id);
         const walk = cross ? 0 : (D.WALK[prevLand] && D.WALK[prevLand][b.land]) ?? 10;
@@ -612,6 +618,66 @@
   }
   const poolRow = (id, sub, btn) => `<div class="pool"><span>${esc(ITEMS[id].title)}${sub ? `<small>${sub}</small>` : ""}</span>${btn || ""}</div>`;
 
+  const foodList = () => D.FOOD || (window.DDK && DDK.FOOD) || [];
+  function focusLand(R) {
+    const pending = R && R.rows ? R.rows.filter(r => !r.done) : [];
+    const cur = pending[0];
+    return cur && ITEMS[cur.id] ? ITEMS[cur.id].land : D.START_LAND;
+  }
+  const walkMin = (from, land) => (D.WALK[from] && isFinite(D.WALK[from][land]) ? D.WALK[from][land] : null);
+  function groupAllergens() {
+    const s = [];
+    D.ALL.forEach(id => ((D.PEOPLE[id] && D.PEOPLE[id].allergies) || []).forEach(a => { if (!s.includes(a)) s.push(a); }));
+    return s;
+  }
+  function coffeeName() {
+    const hit = D.ADULTS.map(id => D.PEOPLE[id]).find(p => /^(momma|mom|paula)$/i.test((p.name || "").trim()));
+    return hit ? hit.name : "";
+  }
+  function allergenRisk(it) {
+    const need = groupAllergens();
+    const keys = need.length ? need : ["egg", "dairy"];
+    return keys.reduce((n, k) => n + (it[k] === "contains" ? 2 : it[k] === "likely" ? 1 : 0), 0);
+  }
+  function foodWindow(nowM) {
+    const lunchAt = (D.PROFILE && D.PROFILE.lunch) || D.T(11, 30);
+    const lunch = nowM >= lunchAt - 75 && nowM <= lunchAt + 60;
+    const coffee = !lunch && ((nowM >= D.T(9, 0) && nowM < D.T(11, 30)) || (nowM >= D.T(14, 0) && nowM < D.T(16, 30)));
+    return lunch ? "meal" : coffee ? "coffee" : "";
+  }
+  function bestFood(places, land, mode) {
+    const rows = [];
+    places.forEach(f => (f.items || []).forEach(it => {
+      if (mode === "meal" && !it.kid) return;
+      if (mode === "coffee" && !it.coffee) return;
+      const w = walkMin(land, f.land);
+      rows.push({ f, it, w: w == null ? 99 : w });
+    }));
+    rows.sort((a, b) => (mode === "meal" ? allergenRisk(a.it) - allergenRisk(b.it) : 0) || a.w - b.w);
+    return rows[0] || null;
+  }
+  function suggestCard(R) {
+    const mode = foodWindow(now());
+    if (!mode) return "";
+    const land = focusLand(R);
+    const park = D.parkOf(land);
+    const hit = bestFood(foodList().filter(f => f.park === park), land, mode);
+    if (!hit) return "";
+    const who = coffeeName();
+    const title = mode === "coffee" ? (who ? "Coffee for " + who : "A coffee stop") : "A kid meal around lunch";
+    const where = D.LANDS[hit.f.land] ? D.LANDS[hit.f.land].name : "";
+    const price = hit.it.price ? hit.it.price : "Price not shown in the post";
+    const walk = hit.w < 99 ? hit.w + " min walk" : "";
+    return `<article class="suggest">
+      <p class="eyebrow">Suggested</p>
+      <h2>${esc(title)}</h2>
+      <p><b>${esc(hit.it.name)}</b> at ${esc(hit.f.place)}${where ? ", " + esc(where) : ""}${walk ? " · " + esc(walk) : ""} · ${esc(price)}</p>
+      <p>${esc((window.DDK && DDK.allergenLine) ? DDK.allergenLine(hit.it) : "")}</p>
+      <p>${esc((window.DDK && DDK.FOOD_CONFIRM) || "Confirm this with the cast member at the counter before you order.")}</p>
+      <div class="actions"><button class="btn" onclick="A.tab('eat')">See the food list</button>${D.GEO[hit.f.id] ? `<button class="btn" onclick="A.findOnMap('${aid(hit.f.id)}')">Map</button>` : ""}</div>
+    </article>`;
+  }
+
   function renderNow(R) {
     const nowM = now();
     const pending = R.rows.filter(r => !r.done);
@@ -622,6 +688,7 @@
     return `${preview}${hold}
       ${cur ? hero(cur) : `<div class="notice">All done. Drive safe.</div>`}
       <div class="late"><span>Running late?</span><button class="btn" onclick="A.late(15)">+15 min</button><button class="btn" onclick="A.late(30)">+30</button><button class="btn" onclick="A.late(60)">+60</button></div>
+      ${suggestCard(R)}
       ${D.MULTI && nextLL ? `<div class="notice ll">Lightning Lane: when you scan into the current one (or two hours after booking it), book whichever of these has the soonest window: <b>${D.LL_ORDER.filter(id => state.order.includes(id) && state.statuses[id] !== "done" && state.statuses[id] !== "skipped" && !state.llReturn[id]).map(id => esc(shortTitle(ITEMS[id].title))).join(", ")}</b>. Then type the window on that ride with Return time.</div>` : ""}
       ${next.length ? `<h2 class="sec">Then</h2><div class="list">${next.map(r => `<div class="rowwrap" onclick="A.findOnMap('${aid(r.id)}')">${rowHtml(r)}</div>`).join("")}</div>` : ""}
       ${R.dropped.length ? `<h2 class="sec">Dropped to fit the day</h2>${R.dropped.map(id => poolRow(id, "", `<button class="btn sm" onclick="A.pin('${aid(id)}')">Keep it</button>`)).join("")}` : ""}
@@ -661,7 +728,7 @@
     const sel = (k, opts) => `<select onchange="A.pref('${aid(k)}',this.value)">${opts.map(([v, l]) => `<option value="${v}" ${p[k] == v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
     const tog = (k, label, hint) => `<label class="tog"><div><span>${label}</span><small>${hint}</small></div><input type="checkbox" ${p[k] ? "checked" : ""} onchange="A.pref('${aid(k)}',this.checked)"></label>`;
     const dep = []; for (let m = D.T(14, 0); m <= D.T(22, 30); m += 30) dep.push([m, fmt(m)]);
-    const pool = D.BONUS.filter(b => !state.order.includes(b.id));
+    const pool = D.BONUS.filter(b => b.kind !== "food" && !state.order.includes(b.id));
     const times = []; for (let m = D.T(7, 0); m <= D.T(21, 0); m += 30) times.push([m, fmt(m)]);
     const hasNap = D.PLAN.some(x => x.id === "nap");
     const hts = []; for (let h = 28; h <= 66; h++) hts.push(h);
@@ -705,6 +772,65 @@
       <div class="pref"><span>Pretend it is</span><select onchange="A.setNow(this.value===''?null:+this.value)"><option value="">real time</option>${times.map(([v, l]) => `<option value="${v}" ${local.nowOverride == v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <p class="hint">Pretend time only changes this phone.</p>
       <p class="hint">Heights, hours and Lightning Lane rules were checked on disneyland.com (${(D.PARKS || ["disneyland"]).map(k => k === "dca" ? "California Adventure in November 2026" : "Disneyland Park in October 2026").join(", ")}) and change often. Showtimes and character times are only in the Disneyland app, so check there in the morning. This is a fan-made planner and is not affiliated with Disney.</p>`;
+  }
+
+  function renderEat(R) {
+    const land = focusLand(R);
+    const parkNow = D.parkOf(land);
+    const dayNow = parkNow === "dca" ? "fri" : "sat";
+    const parkF = !local.eatPark || local.eatPark === "auto" ? parkNow : local.eatPark;
+    const dayF = !local.eatDay || local.eatDay === "auto" ? dayNow : local.eatDay;
+    const kind = local.eatKind || "all";
+    const chip = (on, label, key, val) => `<button class="chip ${on ? "on" : ""}" aria-pressed="${on ? "true" : "false"}" onclick="A.eatSet('${key}','${val}')">${esc(label)}</button>`;
+    const placeOk = f => (parkF === "all" || f.park === parkF) && (dayF === "all" || f.day === dayF);
+    const scoped = foodList().filter(placeOk);
+    const mode = foodWindow(now());
+    const meal = bestFood(scoped, land, "meal");
+    const coffee = bestFood(scoped, land, "coffee");
+    const who = coffeeName();
+    const sug = [];
+    if (meal) sug.push(`<div class="sug"><b>${esc(mode === "meal" ? "Around lunch" : "A kid meal")}</b><span>${esc(meal.it.name)} at ${esc(meal.f.place)}${meal.w < 99 ? " · " + meal.w + " min" : ""}</span></div>`);
+    if (coffee && (!meal || coffee.it.name !== meal.it.name)) sug.push(`<div class="sug"><b>${esc(mode === "coffee" ? (who ? "Coffee for " + who : "Coffee time") : "A coffee")}</b><span>${esc(coffee.it.name)} at ${esc(coffee.f.place)}${coffee.w < 99 ? " · " + coffee.w + " min" : ""}</span></div>`);
+    const cards = scoped.map(f => {
+      const w = walkMin(land, f.land);
+      if (kind === "near" && !(w != null && w <= 8)) return "";
+      if (kind === "rain" && !f.rain) return "";
+      let items = f.items || [];
+      if (kind === "kids") items = items.filter(it => it.kid);
+      if (kind === "coffee") items = items.filter(it => it.coffee);
+      if (kind === "snack") items = items.filter(it => it.snack);
+      if (kind === "safe") {
+        const need = groupAllergens();
+        const keys = need.length ? need : ["egg", "dairy"];
+        items = items.filter(it => keys.every(a => it[a] === "unknown" || it[a] === "free"));
+      }
+      if (!items.length) return "";
+      const landName = D.LANDS[f.land] ? D.LANDS[f.land].name : "";
+      const parkName = D.PARK_INFO && D.PARK_INFO[f.park] ? D.PARK_INFO[f.park].short : "";
+      const mapBtn = D.GEO[f.id] ? `<button class="btn" onclick="A.findOnMap('${aid(f.id)}')">Map</button>` : `<button class="btn" disabled>Not on today's map</button>`;
+      return `<article class="eatcard">
+        <h3>${esc(f.place)}</h3>
+        <p class="sub">${esc(parkName)}${landName ? " · " + esc(landName) : ""}${w != null ? " · " + w + " min from here" : ""}${f.rain ? " · a rain spot in the notes" : ""}</p>
+        <ul>${items.map(it => `<li><b>${esc(it.name)}</b> <span>${esc(it.price || "Price not shown in the post")}</span>${it.desc ? `<small>${esc(it.desc)}</small>` : ""}<small>${esc(window.DDK.allergenLine(it))}</small></li>`).join("")}</ul>
+        ${f.note ? `<p class="note">${esc(f.note)}</p>` : ""}
+        <p class="note">${esc(window.DDK.FOOD_CONFIRM)}</p>
+        <p class="hint">From ${esc(f.source || "the notes")}.</p>
+        <div class="actions">${mapBtn}${f.link ? `<a class="btn" href="${esc(f.link)}" target="_blank" rel="noopener">Disney page</a>` : ""}</div>
+      </article>`;
+    }).join("");
+    const crossed = (parkF === "dca" && dayF === "sat") || (parkF === "disneyland" && dayF === "fri");
+    const empty = crossed
+      ? "Friday in this list is California Adventure, and Saturday is Disneyland. Pick the matching park, or choose All."
+      : "Nothing on this list matches those filters.";
+    return `<div class="eat">
+      <p class="hint">Prices and names are copied from the posts. Menus change. ${esc(window.DDK.FOOD_CONFIRM)}</p>
+      <div class="chips" role="group" aria-label="Park">${chip(parkF === parkNow && local.eatPark !== "all" && local.eatPark !== "dca" && local.eatPark !== "disneyland", "Today", "park", "auto")}${chip(parkF === "all", "All parks", "park", "all")}${chip(parkF === "dca" && local.eatPark === "dca", "California Adventure", "park", "dca")}${chip(parkF === "disneyland" && local.eatPark === "disneyland", "Disneyland", "park", "disneyland")}</div>
+      <div class="chips" role="group" aria-label="Day">${chip(dayF === dayNow && local.eatDay !== "all" && local.eatDay !== "fri" && local.eatDay !== "sat", "This day", "day", "auto")}${chip(dayF === "all", "All days", "day", "all")}${chip(dayF === "fri" && local.eatDay === "fri", "Friday", "day", "fri")}${chip(dayF === "sat" && local.eatDay === "sat", "Saturday", "day", "sat")}</div>
+      <div class="chips" role="group" aria-label="Kind">${chip(kind === "all", "All", "kind", "all")}${chip(kind === "kids", "Kids", "kind", "kids")}${chip(kind === "coffee", "Coffee", "kind", "coffee")}${chip(kind === "snack", "Snacks", "kind", "snack")}${chip(kind === "safe", "Ask about egg and dairy", "kind", "safe")}${chip(kind === "near", "Near the next stop", "kind", "near")}${chip(kind === "rain", "Rain", "kind", "rain")}</div>
+      ${sug.length ? `<h2 class="sec">Suggested</h2>${sug.join("")}` : ""}
+      <h2 class="sec">Places</h2>
+      ${cards || `<p class="hint">${esc(empty)}</p>`}
+    </div>`;
   }
 
   function renderSync() { const el = $("#sync"); if (el) el.textContent = local.syncStatus; }
@@ -940,7 +1066,8 @@
     const pending = R.rows.filter(r => !r.done); const curId = pending[0] && pending[0].id;
     const seen = {};
     rows.forEach((r, i) => { upsertPin(r.id, ITEMS[r.id], i + 1, r.done ? "done" : r.id === curId ? "cur" : "todo", i); seen[r.id] = 1; });
-    D.BONUS.concat(D.PLAN).filter(b => D.GEO[b.id] && !seen[b.id] && !b.lock && b.id !== "nap").forEach((b, i) => { upsertPin(b.id, ITEMS[b.id], null, "ghost", rows.length + i); seen[b.id] = 1; });
+    D.BONUS.concat(D.PLAN).filter(b => b.kind !== "food" && D.GEO[b.id] && !seen[b.id] && !b.lock && b.id !== "nap").forEach((b, i) => { upsertPin(b.id, ITEMS[b.id], null, "ghost", rows.length + i); seen[b.id] = 1; });
+    if (local.mapSel && !seen[local.mapSel] && ITEMS[local.mapSel] && D.GEO[local.mapSel]) { upsertPin(local.mapSel, ITEMS[local.mapSel], null, "ghost", rows.length); seen[local.mapSel] = 1; }
     Object.keys(pins).forEach(id => { if (!seen[id]) { pinLayer.removeLayer(pins[id].m); delete pins[id]; } });
     routeLayer.clearLayers();
     const park = true; // both map styles are light, so the route uses the blue and white look
@@ -978,7 +1105,7 @@
     const nowM = now();
     const pending = R.rows.filter(r => !r.done);
     $("#clock").textContent = fmt(nowM);
-    const views = { now: renderNow, day: renderDay, family: renderFamily, settings: renderSettings };
+    const views = { now: renderNow, day: renderDay, eat: renderEat, family: renderFamily, settings: renderSettings };
     const isMap = local.tab === "map" && HAS_MAP();
     document.body.classList.toggle("maptab", isMap);
     $("#mapwrap").hidden = !isMap;
