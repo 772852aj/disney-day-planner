@@ -62,6 +62,11 @@ window.DDSetup = (function () {
               <label class="sfield">Height<select data-k="people.${i}.inches" data-t="numOrNull" data-redraw="1"><option value="">Estimate it</option>${Array.from({ length: 39 }, (_, h) => 28 + h).map(h => `<option value="${h}" ${p.inches === h ? "selected" : ""}>${h} in</option>`).join("")}</select></label>
             </div>
             ${!p.inches && p.age != null ? `<p class="lead" style="margin:0;font-size:13px">Estimated at about ${K.estimateInches(p.age)} in. Measure before you go if a ride limit matters.</p>` : ""}` : ""}
+            <div class="algrow" role="group" aria-label="Allergies">
+              <label class="alg"><input type="checkbox" data-alg="${i}:egg" ${(p.allergies || []).includes("egg") ? "checked" : ""}> Egg</label>
+              <label class="alg"><input type="checkbox" data-alg="${i}:dairy" ${(p.allergies || []).includes("dairy") ? "checked" : ""}> Dairy</label>
+            </div>
+            <p class="lead" style="margin:0;font-size:13px">Optional. The food list uses this, and you still confirm every order at the counter.</p>
           </div>`).join("")}
         <button class="btn" data-add="1">+ Add another person</button>`,
       check: () => {
@@ -167,7 +172,12 @@ window.DDSetup = (function () {
     }));
     root.querySelectorAll("[data-rm]").forEach(b => b.addEventListener("click", () => { S.people.splice(+b.getAttribute("data-rm"), 1); rerenderKeepScroll(); }));
     const add = root.querySelector("[data-add]");
-    if (add) add.addEventListener("click", () => { const n = S.people.reduce((m, p) => Math.max(m, +String(p.id).replace(/\D/g, "") || 0), 0) + 1; S.people.push({ id: "p" + n, name: "", kid: false, age: null, inches: null }); rerenderKeepScroll(); });
+    if (add) add.addEventListener("click", () => { const n = S.people.reduce((m, p) => Math.max(m, +String(p.id).replace(/\D/g, "") || 0), 0) + 1; S.people.push({ id: "p" + n, name: "", kid: false, age: null, inches: null, allergies: [] }); rerenderKeepScroll(); });
+    root.querySelectorAll("[data-alg]").forEach(el => el.addEventListener("change", () => {
+      const parts = el.getAttribute("data-alg").split(":"); const p = S.people[+parts[0]]; if (!p) return;
+      const cur = new Set(p.allergies || []); if (el.checked) cur.add(parts[1]); else cur.delete(parts[1]);
+      p.allergies = ["egg", "dairy"].filter(a => cur.has(a));
+    }));
     root.querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => {
       const id = b.getAttribute("data-pick"); const i = S.mustDo.indexOf(id);
       if (i >= 0) S.mustDo.splice(i, 1); else S.mustDo.push(id);
@@ -188,6 +198,7 @@ window.DDSetup = (function () {
       // finish
       for (let i = 0; i < SCREENS.length - 1; i++) { const e2 = SCREENS[i].check(); if (e2) { step = i; err = e2; return render(); } }
       const profile = clone(S);
+      profile.people.forEach(p => { p.allergies = ["egg", "dairy"].filter(a => (p.allergies || []).includes(a)); });
       const parksToday = [profile.park].concat(profile.hop.to ? [profile.hop.to] : []);
       profile.mustDo = profile.mustDo.filter(id => K.CATALOG.some(c => c.id === id && parksToday.includes(K.parkOf(c.land))));
       if (!profile.hop.to) profile.hop.at = null;

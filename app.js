@@ -362,6 +362,22 @@
     pref(k, v) { state.prefs[k] = k === "departure" ? +v : v; commit(); },
     llReturn(id, v) { state.llReturn[id] = v; commit(); },
     height(id, v) { state.prefs.heights = { ...(state.prefs.heights || {}), [id]: +v }; commit(); },
+    allergy(id, which, on) {
+      if (which !== "egg" && which !== "dairy") return;
+      const people = state.profile && Array.isArray(state.profile.people) ? state.profile.people : null;
+      const p = people && people.find(x => x.id === id);
+      if (!p) return;
+      const cur = new Set(Array.isArray(p.allergies) ? p.allergies : []);
+      if (on) cur.add(which); else cur.delete(which);
+      p.allergies = ["egg", "dairy"].filter(a => cur.has(a));
+      if (D.PEOPLE[id]) D.PEOPLE[id].allergies = p.allergies.slice();
+      if (D.PROFILE && Array.isArray(D.PROFILE.people)) {
+        const q = D.PROFILE.people.find(x => x.id === id);
+        if (q) q.allergies = p.allergies.slice();
+      }
+      try { localStorage.setItem("dd-profile", JSON.stringify(state.profile)); } catch (e) { }
+      commit();
+    },
     reset() { if (!confirm(SYNC_ON ? "Reset the whole day for everyone in the group?" : "Reset the day? All Done and Skip marks are cleared.")) return; state = blank(); commit(); },
     redoSetup() { if (!confirm("Redo setup? You will answer the questions again and the plan is rebuilt from your new answers.")) return; location.href = "?setup"; },
     shareOn() {
@@ -662,6 +678,15 @@
       <div class="pref"><span>Lean toward</span>${sel("lean", [["balanced", "Balanced"], ["characters", "More characters"], ["rides", "More rides"], ["rest", "More rest"]])}</div>
       ${hasNap ? tog("napOn", "Nap or quiet break", "A rest stop in the middle of the day") : ""}
       ${D.KIDS.length ? `<h2 class="sec">Heights</h2>${heights}<p class="hint">Rides with a height limit use these numbers. Update them after you measure.</p>` : ""}
+      <h2 class="sec">Allergies</h2>
+      ${D.ALL.map(id => {
+        const have = new Set((D.PEOPLE[id].allergies) || []);
+        return `<div class="pref"><span>${esc(D.PEOPLE[id].name)}</span><span class="algrow">
+          <label class="alg"><input type="checkbox" ${have.has("egg") ? "checked" : ""} onchange="A.allergy('${aid(id)}','egg',this.checked)"> Egg</label>
+          <label class="alg"><input type="checkbox" ${have.has("dairy") ? "checked" : ""} onchange="A.allergy('${aid(id)}','dairy',this.checked)"> Dairy</label>
+        </span></div>`;
+      }).join("")}
+      <p class="hint">Saved on this phone and shared with the group. Confirm every order with the cast member at the counter. This is not an official allergen list.</p>
       <h2 class="sec">Live wait times</h2>
       <label class="tog"><div><span>Show live wait times</span><small>On the day of your visit, shows how long each line is right now.</small></div><input type="checkbox" id="liveWaits" ${liveOn() ? "checked" : ""} onchange="A.liveWaits(this.checked)"></label>
       <p class="hint credit"><a href="https://themeparks.wiki" target="_blank" rel="noopener">Powered by ThemeParks.wiki</a></p>

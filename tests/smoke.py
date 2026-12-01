@@ -206,6 +206,30 @@ def main():
             print("SKIP  Map loads under the security policy and integrity hash  (no network to the CDN)")
         else:
             check("Map library loads under the security policy and integrity hash", page.evaluate("() => !!window.L") and page.locator(".leaflet-container").count() == 1)
+        catalog = page.evaluate("""() => {
+          const bad = [];
+          (DDK.FOOD || []).forEach(f => (f.items || []).forEach(it => {
+            ['egg', 'dairy'].forEach(a => { if (it[a] === 'free') bad.push(f.id + ' ' + it.name); });
+            if (!['contains', 'likely', 'unknown', 'free'].includes(it.egg) || !['contains', 'likely', 'unknown', 'free'].includes(it.dairy)) bad.push('value ' + f.id);
+          }));
+          const fri = DDK.showsOn('2026-12-04').map(s => s.id);
+          const sat = DDK.showsOn('2026-12-05').map(s => s.id);
+          const woc = (DDK.showsOn('2026-12-04').find(s => s.id === 'h-woc') || {}).times || [];
+          const pins = (DDK.FOOD || []).filter(f => DDK.GEO[f.id] && DDK.GEO[f.id].length === 2).map(f => f.id);
+          const copied = (() => { const p = DDK.defaultProfile(); p.people = [{ id: 'p1', name: 'Paula', kid: false, allergies: [] }, { id: 'p2', name: 'Sam', kid: true, age: 1, inches: 30, allergies: ['egg', 'dairy'] }]; return DDK.build(p).PEOPLE.p2.allergies; })();
+          let rejected = false; try { const p = DDK.defaultProfile(); p.people = [{ id: 'p1', name: 'Ana', kid: false, allergies: ['peanut'] }]; DDK.build(p); } catch (e) { rejected = true; }
+          return { places: (DDK.FOOD || []).length, shows: (DDK.SEASON_SHOWS || []).length, bad, friViva: fri.includes('h-viva'), satViva: sat.includes('h-viva'), mirabelFri: fri.includes('h-mirabel'), mirabelSat: sat.includes('h-mirabel'), woc, pins: pins.length, copied, rejected, allergies: DDK.defaultProfile().people[0].allergies };
+        }""")
+        check("Food list has a pin and an allergen value for every place, and nothing is marked free", catalog["places"] >= 12 and catalog["pins"] == catalog["places"] and catalog["bad"] == [], str(catalog["bad"])[:180])
+        check("Friday shows include Mirabel and not Viva Navidad, and Saturday is the reverse", catalog["mirabelFri"] and not catalog["mirabelSat"] and not catalog["friViva"] and catalog["satViva"] and catalog["shows"] >= 14, str(catalog))
+        check("World of Color keeps the posted 9:00 and 10:15 pm times", catalog["woc"] == [21 * 60, 22 * 60 + 15], str(catalog["woc"]))
+        check("Allergies on a person are kept, and an unknown allergen is rejected", catalog["copied"] == ["egg", "dairy"] and catalog["rejected"] and catalog["allergies"] == [], str(catalog["copied"]))
+        page.evaluate("A.tab('settings')")
+        page.wait_for_timeout(200)
+        check("Settings lists egg and dairy for each person", page.locator("#view .alg", has_text="Egg").count() >= 1 and page.locator("#view .alg", has_text="Dairy").count() >= 1)
+        page.evaluate("A.allergy('p2', 'dairy', true)")
+        saved_alg = page.evaluate("() => { const p = JSON.parse(localStorage.getItem('dd-profile')).people.find(x => x.id === 'p2'); return p && p.allergies; }")
+        check("An allergy saved in Settings is written into the profile", saved_alg == ["dairy"], str(saved_alg))
         check("No errors on the seeded phone", not [e for e in errs2 if not (st2["cdn_offline"] and "cdnjs" in e)], "; ".join(errs2[:3]))
         ctx.close()
 
@@ -548,9 +572,11 @@ def main():
         check("Setup offers a time to switch parks, defaulting to the planner's choice", page.locator("[data-k='hop.at']").count() == 1 and page.input_value("[data-k='hop.at']") == "")
         page.fill("[data-k=date]", "2027-03-15")
         saw_parks = []
+        saw_alg = False
         for _ in range(8):
             if page.locator("[data-k='people.0.name']").count():
                 page.fill("[data-k='people.0.name']", "Ana")
+                saw_alg = page.locator("[data-alg='0:egg']").count() == 1 and page.locator("[data-alg='0:dairy']").count() == 1
             saw_parks += page.locator("#setup .grp.park").all_inner_texts()
             if page.locator("[data-nav=finish]").count():
                 page.locator("[data-nav=finish]").click()
@@ -559,6 +585,7 @@ def main():
             page.wait_for_timeout(120)
         page.wait_for_selector(".tabs button", timeout=15000)
         until(page, "() => !!window.DD")
+        check("Setup asks about egg and dairy allergies", saw_alg)
         check("The must-do list shows both parks on a hopping day", saw_parks == ["Disney California Adventure Park", "Disneyland Park"], str(saw_parks))
         got = page.evaluate("({ first: DD.FIRST, second: DD.SECOND, hop: DD.PLAN.some(i => i.id === 'hop'), at: DD.HOP_AT })")
         check("Setup saves a California Adventure start with a hop to Disneyland", got["first"] == "dca" and got["second"] == "disneyland" and got["hop"] and got["at"] is not None, str(got))

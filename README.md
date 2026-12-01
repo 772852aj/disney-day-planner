@@ -18,7 +18,7 @@ The people in the screenshots are a made-up family.
 
 ## What you get
 
-- A setup flow on first open: park, park hopping and date, who is coming (names, kids' ages and heights), nap or break time, must-do rides, and any special occasion.
+- A setup flow on first open: park, park hopping and date, who is coming (names, kids' ages and heights, and egg or dairy allergies if you know them), nap or break time, must-do rides, and any special occasion. Allergies are a reminder for the counter. They are not an official allergen list.
 - A plan built from those answers. A birthday adds a celebration button stop and a treat stop.
 - Park hopping: turn it on in setup and the plan walks you across the Esplanade to the other park, at a time you pick or one the planner picks to split the day fairly. Rides you add later go into the part of the day spent in their own park.
 - Five tabs: **Now** (what to do next), **Day** (the whole plan), **Map** (the route and walking time), **Family** (who can ride what), and **Settings**.

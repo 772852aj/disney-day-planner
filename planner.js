@@ -11,7 +11,8 @@
   K.PALETTE = PALETTE;
   K.defaultProfile = () => ({
     v: 1, park: "disneyland", hop: { to: "", at: null }, date: "", arrive: T(8, 30), leave: T(19, 0), groupName: "",
-    people: [{ id: "p1", name: "", kid: false, age: null, inches: null }],
+    people: [{ id: "p1", name: "", kid: false, age: null, inches: null, allergies: [] }],
+    bookings: [],
     multiPass: false,
     nap: { on: false, start: T(12, 30), length: 60 },
     lunch: T(11, 30), dinner: T(17, 30),
@@ -28,6 +29,7 @@
     p.people.forEach(x => {
       if (!x || typeof x !== "object") throw new Error("The saved answers could not be read.");
       if (x.name != null && typeof x.name !== "string") throw new Error("The saved answers could not be read.");
+      if (x.allergies != null && (!Array.isArray(x.allergies) || x.allergies.some(a => a !== "egg" && a !== "dairy"))) throw new Error("The saved answers could not be read.");
       if (x.id != null && x.id !== "") {
         if (typeof x.id !== "string" || !/^p\d+$/.test(x.id)) throw new Error("A person in the saved answers has an invalid id.");
         if (seen[x.id]) throw new Error("Two people in the saved answers share an id.");
@@ -37,6 +39,7 @@
     // park: where the day starts. hop.to: the second park, or "" for one park all day. hop.at: minutes from midnight, or null to let the planner choose.
     const isPark = k => typeof k === "string" && Object.prototype.hasOwnProperty.call(PARKS, k); // not "constructor" or "__proto__"
     if (p.park != null && !isPark(p.park)) throw new Error("The saved answers name a park this planner does not have.");
+    if (p.bookings != null && !Array.isArray(p.bookings)) throw new Error("The saved answers could not be read.");
     if (p.hop != null) {
       if (typeof p.hop !== "object" || Array.isArray(p.hop)) throw new Error("The saved answers could not be read.");
       const to = p.hop.to;
@@ -101,8 +104,9 @@
       let id = p.id; if (!id) { let n = i + 1; while (taken.has("p" + n)) n++; id = "p" + n; taken.add(id); } ALL.push(id);
       const name = p.name.trim();
       let short = name[0].toUpperCase(); if (used[short]) short = name.slice(0, 2); used[short] = 1;
+      const allergies = Array.isArray(p.allergies) ? p.allergies.filter(a => a === "egg" || a === "dairy") : [];
       PEOPLE[id] = { name, short, color: PALETTE[i % PALETTE.length], role: p.kid ? "kid" : "adult",
-        age: p.kid ? p.age : null, inches: p.kid ? (p.inches || K.estimateInches(p.age)) : (p.inches || 66), estimated: p.kid && !p.inches };
+        age: p.kid ? p.age : null, inches: p.kid ? (p.inches || K.estimateInches(p.age)) : (p.inches || 66), estimated: p.kid && !p.inches, allergies };
     });
     const ADULTS = ALL.filter(id => PEOPLE[id].role === "adult");
     const KIDS = ALL.filter(id => PEOPLE[id].role === "kid");
