@@ -22,7 +22,7 @@
 
   /* ---------- state ---------- */
   const blank = () => ({
-    statuses: {}, doneAt: {}, who: {}, pinned: {}, order: D.PLAN.map(p => p.id), prefs: { ...D.DEFAULT_PREFS, heights: {} },
+    statuses: {}, doneAt: {}, who: {}, pinned: {}, saved: {}, mealPick: {}, order: D.PLAN.map(p => p.id), prefs: { ...D.DEFAULT_PREFS, heights: {} },
     holdUntil: null, llReturn: {}, profile: D.PROFILE, updatedAt: null,
   });
   let state = blank();
@@ -47,7 +47,11 @@
     const pf = o.prefs && typeof o.prefs === "object" ? o.prefs : {};
     out.prefs = { ...D.DEFAULT_PREFS, ...pf, heights: pf.heights && typeof pf.heights === "object" ? pf.heights : {} };
     const dep = Number(out.prefs.departure); out.prefs.departure = isFinite(dep) && dep > 0 ? dep : D.DEFAULT_PREFS.departure;
-    ["statuses", "doneAt", "who", "pinned", "llReturn"].forEach(k => { if (!out[k] || typeof out[k] !== "object" || Array.isArray(out[k])) out[k] = {}; });
+    ["statuses", "doneAt", "who", "pinned", "llReturn", "saved"].forEach(k => { if (!out[k] || typeof out[k] !== "object" || Array.isArray(out[k])) out[k] = {}; });
+    const kept = {}; Object.keys(out.saved).forEach(id => { if (out.saved[id] === true && /^[A-Za-z0-9_-]+$/.test(id)) kept[id] = true; }); out.saved = kept;
+    const mp = o.mealPick && typeof o.mealPick === "object" && !Array.isArray(o.mealPick) ? o.mealPick : {};
+    out.mealPick = {};
+    ["lunch", "dinner"].forEach(k => { if (typeof mp[k] === "string" && /^[A-Za-z0-9_-]+$/.test(mp[k])) out.mealPick[k] = mp[k]; });
     out.order = (Array.isArray(out.order) ? out.order : D.PLAN.map(p => p.id)).filter(id => typeof id === "string" && ITEMS[id]);
     return out;
   }
@@ -94,7 +98,26 @@
   }
 
   let crossing = new Set();
+  const MEAL0 = {}; const GEO0 = {};
+  ["lunch", "dinner"].forEach(k => { if (ITEMS[k]) MEAL0[k] = { title: ITEMS[k].title, land: ITEMS[k].land, note: ITEMS[k].note, link: ITEMS[k].link, icon: ITEMS[k].icon }; if (D.GEO[k]) GEO0[k] = D.GEO[k]; });
+  function applyMealPicks() {
+    ["lunch", "dinner"].forEach(k => {
+      const item = ITEMS[k]; if (!item || !MEAL0[k]) return;
+      const id = state.mealPick && state.mealPick[k];
+      const food = id && window.DDK && DDK.FOOD_BY_ID && DDK.FOOD_BY_ID[id];
+      const park = item.park || D.parkOf(MEAL0[k].land);
+      if (food && food.park === park) {
+        item.title = food.place; item.land = food.land; item.icon = "🍽️"; item.link = food.link || MEAL0[k].link;
+        item.note = (food.note ? food.note + " " : "") + ((window.DDK && DDK.FOOD_CONFIRM) || "");
+        if (DDK.GEO && DDK.GEO[food.id]) D.GEO[k] = DDK.GEO[food.id];
+      } else {
+        Object.assign(item, MEAL0[k]);
+        if (GEO0[k]) D.GEO[k] = GEO0[k];
+      }
+    });
+  }
   function compute() {
+    applyMealPicks();
     const nowM = now();
     const order = state.order.filter(id => ITEMS[id]);
     const active = order.filter(id => state.statuses[id] !== "skipped" && !(id === "nap" && !state.prefs.napOn));
@@ -397,6 +420,19 @@
     liveWaits(on) { local.liveWaits = !!on; persistLocal(); W.refresh(); render(); },
     setNow(v) { local.nowOverride = v; persistLocal(); render(); },
     tab(t) { local.tab = t; persistLocal(); render(); },
+    save(id) {
+      if (!/^[A-Za-z0-9_-]+$/.test(id)) return;
+      state.saved = state.saved || {};
+      if (state.saved[id]) delete state.saved[id]; else state.saved[id] = true;
+      commit();
+    },
+    useFor(meal, id) {
+      if (meal !== "lunch" && meal !== "dinner") return;
+      if (!/^[A-Za-z0-9_-]+$/.test(id)) return;
+      state.mealPick = state.mealPick || {};
+      if (state.mealPick[meal] === id) delete state.mealPick[meal]; else state.mealPick[meal] = id;
+      commit();
+    },
     eatSet(k, v) {
       if (k === "park" && ["auto", "all", "dca", "disneyland"].includes(v)) local.eatPark = v;
       if (k === "day" && ["auto", "all", "fri", "sat"].includes(v)) local.eatDay = v;
@@ -523,7 +559,7 @@
     const rows = R.rows.filter(r => r.id !== "exit"), idx = rows.findIndex(r => r.id === id);
     const prev = idx > 0 ? rows[idx - 1] : null, prevLand = prev ? (ITEMS[prev.id].endLand || ITEMS[prev.id].land) : ITEMS[id].land;
     const exit0 = R.rows.find(r => r.id === "exit"), end0 = exit0 ? exit0.end : 0;
-    const cands = D.BONUS.concat(D.PLAN).filter(b => b.kind !== "food" && b.id !== id && !b.lock && (!state.order.includes(b.id) || state.statuses[b.id] === "skipped") )
+    const cands = D.BONUS.concat(D.PLAN).filter(b => b.kind !== "food" && !b.season && b.id !== id && !b.lock && (!state.order.includes(b.id) || state.statuses[b.id] === "skipped") )
       .map(b => {
         const cross = crossPark(id, b.id);
         const walk = cross ? 0 : (D.WALK[prevLand] && D.WALK[prevLand][b.land]) ?? 10;
@@ -678,6 +714,24 @@
     </article>`;
   }
 
+  function holidayBlock() {
+    const all = (D.SHOWS && D.SHOWS.length) ? D.SHOWS : ((window.DDK && DDK.showsOn) ? DDK.showsOn(D.DAY) : []);
+    if (!all.length) return "";
+    const mine = all.filter(s => (D.PARKS || []).includes(s.park) && ITEMS[s.id]);
+    const viva = all.find(s => s.id === "h-viva" && !(D.PARKS || []).includes(s.park));
+    if (!mine.length && !viva) return "";
+    const row = s => {
+      const times = (s.times || []).map(fmt).join(", ");
+      const on = state.order.includes(s.id);
+      const btn = on ? `<button class="btn sm" onclick="A.remove('${aid(s.id)}')">Remove</button>` : `<button class="btn sm" onclick="A.add('${aid(s.id)}')">Add to the day</button>`;
+      return `<div class="pool"><span>${esc(s.title)}<small>${esc(times || "Time not listed")}</small></span>${btn}</div>`;
+    };
+    return `<h2 class="sec">Holiday shows</h2>
+      <p class="hint">Times are from fan posts and can change. Nothing here is added unless you tap Add. Check the Disneyland app that morning.</p>
+      ${mine.map(row).join("")}
+      ${viva ? `<p class="hint">Disney ¡Viva Navidad! Street Party is at California Adventure on Saturday and Sunday. It is listed here and not added to this plan.</p>` : ""}`;
+  }
+
   function renderNow(R) {
     const nowM = now();
     const pending = R.rows.filter(r => !r.done);
@@ -686,9 +740,10 @@
     const hold = state.holdUntil && state.holdUntil > nowM ? `<div class="notice late">Running late. Nothing starts before ${fmt(state.holdUntil)}.<button onclick="A.clearHold()">Back on track</button></div>` : "";
     const preview = !isTheDay() && local.nowOverride == null ? `<div class="notice">Preview of the plan. Live times start on ${esc(dateLabel())}.</div>` : local.nowOverride != null ? `<div class="notice">Pretend time: ${fmt(local.nowOverride)}<button onclick="A.setNow(null)">Use real time</button></div>` : "";
     return `${preview}${hold}
+      ${suggestCard(R)}
       ${cur ? hero(cur) : `<div class="notice">All done. Drive safe.</div>`}
       <div class="late"><span>Running late?</span><button class="btn" onclick="A.late(15)">+15 min</button><button class="btn" onclick="A.late(30)">+30</button><button class="btn" onclick="A.late(60)">+60</button></div>
-      ${suggestCard(R)}
+      ${holidayBlock()}
       ${D.MULTI && nextLL ? `<div class="notice ll">Lightning Lane: when you scan into the current one (or two hours after booking it), book whichever of these has the soonest window: <b>${D.LL_ORDER.filter(id => state.order.includes(id) && state.statuses[id] !== "done" && state.statuses[id] !== "skipped" && !state.llReturn[id]).map(id => esc(shortTitle(ITEMS[id].title))).join(", ")}</b>. Then type the window on that ride with Return time.</div>` : ""}
       ${next.length ? `<h2 class="sec">Then</h2><div class="list">${next.map(r => `<div class="rowwrap" onclick="A.findOnMap('${aid(r.id)}')">${rowHtml(r)}</div>`).join("")}</div>` : ""}
       ${R.dropped.length ? `<h2 class="sec">Dropped to fit the day</h2>${R.dropped.map(id => poolRow(id, "", `<button class="btn sm" onclick="A.pin('${aid(id)}')">Keep it</button>`)).join("")}` : ""}
@@ -808,6 +863,15 @@
       const landName = D.LANDS[f.land] ? D.LANDS[f.land].name : "";
       const parkName = D.PARK_INFO && D.PARK_INFO[f.park] ? D.PARK_INFO[f.park].short : "";
       const mapBtn = D.GEO[f.id] ? `<button class="btn" onclick="A.findOnMap('${aid(f.id)}')">Map</button>` : `<button class="btn" disabled>Not on today's map</button>`;
+      const saved = !!(state.saved && state.saved[f.id]);
+      const mealBtn = (meal) => {
+        const item = ITEMS[meal]; if (!item) return "";
+        const park = item.park || D.parkOf((MEAL0[meal] && MEAL0[meal].land) || item.land);
+        if (f.park !== park) return "";
+        const on = state.mealPick && state.mealPick[meal] === f.id;
+        const label = on ? (meal === "lunch" ? "Using this for lunch" : "Using this for dinner") : (meal === "lunch" ? "Use for lunch" : "Use for dinner");
+        return `<button class="btn ${on ? "on" : ""}" onclick="A.useFor('${meal}','${aid(f.id)}')">${label}</button>`;
+      };
       return `<article class="eatcard">
         <h3>${esc(f.place)}</h3>
         <p class="sub">${esc(parkName)}${landName ? " · " + esc(landName) : ""}${w != null ? " · " + w + " min from here" : ""}${f.rain ? " · a rain spot in the notes" : ""}</p>
@@ -815,7 +879,7 @@
         ${f.note ? `<p class="note">${esc(f.note)}</p>` : ""}
         <p class="note">${esc(window.DDK.FOOD_CONFIRM)}</p>
         <p class="hint">From ${esc(f.source || "the notes")}.</p>
-        <div class="actions">${mapBtn}${f.link ? `<a class="btn" href="${esc(f.link)}" target="_blank" rel="noopener">Disney page</a>` : ""}</div>
+        <div class="actions"><button class="btn ${saved ? "on" : ""}" aria-pressed="${saved ? "true" : "false"}" onclick="A.save('${aid(f.id)}')">${saved ? "Saved" : "Save"}</button>${mapBtn}${mealBtn("lunch")}${mealBtn("dinner")}${f.link ? `<a class="btn" href="${esc(f.link)}" target="_blank" rel="noopener">Disney page</a>` : ""}</div>
       </article>`;
     }).join("");
     const crossed = (parkF === "dca" && dayF === "sat") || (parkF === "disneyland" && dayF === "fri");
@@ -1066,7 +1130,7 @@
     const pending = R.rows.filter(r => !r.done); const curId = pending[0] && pending[0].id;
     const seen = {};
     rows.forEach((r, i) => { upsertPin(r.id, ITEMS[r.id], i + 1, r.done ? "done" : r.id === curId ? "cur" : "todo", i); seen[r.id] = 1; });
-    D.BONUS.concat(D.PLAN).filter(b => b.kind !== "food" && D.GEO[b.id] && !seen[b.id] && !b.lock && b.id !== "nap").forEach((b, i) => { upsertPin(b.id, ITEMS[b.id], null, "ghost", rows.length + i); seen[b.id] = 1; });
+    D.BONUS.concat(D.PLAN).filter(b => b.kind !== "food" && !b.season && D.GEO[b.id] && !seen[b.id] && !b.lock && b.id !== "nap").forEach((b, i) => { upsertPin(b.id, ITEMS[b.id], null, "ghost", rows.length + i); seen[b.id] = 1; });
     if (local.mapSel && !seen[local.mapSel] && ITEMS[local.mapSel] && D.GEO[local.mapSel]) { upsertPin(local.mapSel, ITEMS[local.mapSel], null, "ghost", rows.length); seen[local.mapSel] = 1; }
     Object.keys(pins).forEach(id => { if (!seen[id]) { pinLayer.removeLayer(pins[id].m); delete pins[id]; } });
     routeLayer.clearLayers();

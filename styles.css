@@ -171,6 +171,8 @@ select.swap { flex: 1 1 100%; border: 1px solid var(--gold); border-radius: 12px
 .eatcard li span { color: var(--gold2); font-weight: 600; }
 .eatcard li small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
 .eat .btn { min-width: 44px; }
+.eat .btn.on { background: rgba(243,213,138,.16); border-color: rgba(243,213,138,.5); color: var(--gold2); }
+.pool .btn.sm { min-height: 44px; }
 .suggest { background: rgba(227,185,92,.1); border: 1px solid rgba(227,185,92,.35); border-radius: 16px; padding: 14px; margin: 14px 0; }
 .suggest h2 { font-family: "Fraunces", Georgia, serif; font-weight: 500; font-size: 22px; margin: 2px 0 8px; }
 .suggest p { margin: 6px 0; }

@@ -252,6 +252,37 @@ def main():
         page.evaluate("A.allergy('p2', 'dairy', true)")
         saved_alg = page.evaluate("() => { const p = JSON.parse(localStorage.getItem('dd-profile')).people.find(x => x.id === 'p2'); return p && p.allergies; }")
         check("An allergy saved in Settings is written into the profile", saved_alg == ["dairy"], str(saved_alg))
+        shows = page.evaluate("""() => {
+          const order = JSON.parse(localStorage.getItem('dd-state')).order;
+          const season = DD.BONUS.filter(b => b.season).map(b => b.id);
+          A.add('h-parade');
+          const added = JSON.parse(localStorage.getItem('dd-state')).order.includes('h-parade');
+          A.remove('h-parade');
+          const removed = !JSON.parse(localStorage.getItem('dd-state')).order.includes('h-parade');
+          A.save('f-plaza');
+          const saved = JSON.parse(localStorage.getItem('dd-state')).saved['f-plaza'] === true;
+          A.save('f-plaza');
+          A.useFor('lunch', 'f-plaza');
+          const used = (DD.PLAN.find(i => i.id === 'lunch') || {}).title;
+          A.useFor('lunch', 'f-plaza');
+          const back = (DD.PLAN.find(i => i.id === 'lunch') || {}).title;
+          const sat = DDK.defaultProfile();
+          sat.date = '2026-12-05'; sat.park = 'disneyland';
+          sat.people = [{ id: 'p1', name: 'Paula', kid: false, allergies: [] }, { id: 'p2', name: 'Sam', kid: true, age: 1, inches: 39, allergies: ['egg', 'dairy'] }];
+          sat.bookings = [{ id: 'bk1', title: 'Plaza Inn', placeId: 'f-plaza', land: 'ms', at: 10 * 60 + 20, dur: 60, link: DDK.FOOD_BY_ID['f-plaza'].link }];
+          const day = DDK.build(sat);
+          const bk = day.PLAN.find(i => i.id === 'bk1');
+          const fri = DDK.defaultProfile();
+          fri.date = '2026-12-04'; fri.park = 'dca'; fri.people = sat.people;
+          const dca = DDK.build(fri);
+          return { season: season.length, already: season.some(id => order.includes(id)), added, removed, saved, used, back,
+            at: bk && bk.fixedAt, lock: bk && bk.lock, vivaIn: day.PLAN.concat(day.BONUS).some(i => i.id === 'h-viva'),
+            paradeOff: !day.PLAN.some(i => i.id === 'h-parade') && day.BONUS.some(i => i.id === 'h-parade'),
+            friOff: !dca.PLAN.some(i => i.season) };
+        }""")
+        check("Holiday shows stay off the plan until you add one", shows["season"] > 0 and not shows["already"] and shows["added"] and shows["removed"] and shows["paradeOff"] and shows["friOff"], str(shows))
+        check("A save and a lunch pick update the shared plan and can be undone", shows["saved"] and shows["used"] == "Plaza Inn" and shows["back"] == "Lunch in Toontown", str(shows))
+        check("Saturday's Plaza Inn reservation is a locked 10:20 stop, and Viva Navidad is not inserted", shows["at"] == 10 * 60 + 20 and shows["lock"] and not shows["vivaIn"], str(shows))
         check("No errors on the seeded phone", not [e for e in errs2 if not (st2["cdn_offline"] and "cdnjs" in e)], "; ".join(errs2[:3]))
         ctx.close()
 
@@ -595,10 +626,13 @@ def main():
         page.fill("[data-k=date]", "2027-03-15")
         saw_parks = []
         saw_alg = False
+        saw_book = False
         for _ in range(8):
             if page.locator("[data-k='people.0.name']").count():
                 page.fill("[data-k='people.0.name']", "Ana")
                 saw_alg = page.locator("[data-alg='0:egg']").count() == 1 and page.locator("[data-alg='0:dairy']").count() == 1
+            if page.locator("[data-k=lunch]").count():
+                saw_book = page.locator("[data-book=place]").count() == 1
             saw_parks += page.locator("#setup .grp.park").all_inner_texts()
             if page.locator("[data-nav=finish]").count():
                 page.locator("[data-nav=finish]").click()
@@ -608,6 +642,7 @@ def main():
         page.wait_for_selector(".tabs button", timeout=15000)
         until(page, "() => !!window.DD")
         check("Setup asks about egg and dairy allergies", saw_alg)
+        check("Setup can record a dining reservation", saw_book)
         check("The must-do list shows both parks on a hopping day", saw_parks == ["Disney California Adventure Park", "Disneyland Park"], str(saw_parks))
         got = page.evaluate("({ first: DD.FIRST, second: DD.SECOND, hop: DD.PLAN.some(i => i.id === 'hop'), at: DD.HOP_AT })")
         check("Setup saves a California Adventure start with a hop to Disneyland", got["first"] == "dca" and got["second"] == "disneyland" and got["hop"] and got["at"] is not None, str(got))

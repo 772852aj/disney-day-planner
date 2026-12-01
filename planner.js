@@ -40,6 +40,13 @@
     const isPark = k => typeof k === "string" && Object.prototype.hasOwnProperty.call(PARKS, k); // not "constructor" or "__proto__"
     if (p.park != null && !isPark(p.park)) throw new Error("The saved answers name a park this planner does not have.");
     if (p.bookings != null && !Array.isArray(p.bookings)) throw new Error("The saved answers could not be read.");
+    if (Array.isArray(p.bookings)) p.bookings.forEach(b => {
+      if (!b || typeof b !== "object" || Array.isArray(b)) throw new Error("The saved answers could not be read.");
+      if (b.id != null && (typeof b.id !== "string" || !/^[A-Za-z0-9_-]+$/.test(b.id))) throw new Error("The saved answers could not be read.");
+      if (b.title != null && typeof b.title !== "string") throw new Error("The saved answers could not be read.");
+      if (b.land != null && b.land !== "" && (typeof b.land !== "string" || !Object.prototype.hasOwnProperty.call(LANDS, b.land))) throw new Error("The saved answers could not be read.");
+      if (b.at != null && !(typeof b.at === "number" && isFinite(b.at))) throw new Error("The saved answers could not be read.");
+    });
     if (p.hop != null) {
       if (typeof p.hop !== "object" || Array.isArray(p.hop)) throw new Error("The saved answers could not be read.");
       const to = p.hop.to;
@@ -206,6 +213,8 @@
     const events = [{ kind: "lunch", at: lunchAt }, { kind: "dinner", at: dinnerAt }];
     if (nap) events.push({ kind: "nap", at: P.nap.start });
     if (hop) events.push({ kind: "hop", at: hopAt });
+    const books = (Array.isArray(P.bookings) ? P.bookings : []).filter(b => b && b.title && b.land && LANDS[b.land] && typeof b.at === "number" && /^[A-Za-z0-9_-]+$/.test(b.id || "bk1"));
+    books.forEach(b => events.push({ kind: "book", at: b.at, book: b }));
     events.sort((a, b) => a.at - b.at || (a.kind === "hop" ? 1 : b.kind === "hop" ? -1 : 0));
     const out = [gate]; const early = [];
     if (tasks[0]) early.push(tasks[0]);
@@ -237,6 +246,12 @@
       let it;
       if (ev.kind === "hop") it = hop;
       else if (ev.kind === "nap") it = Object.assign({}, nap, { land: cur }, FIXED[curPark].nap);
+      else if (ev.kind === "book") {
+        const b = ev.book;
+        it = { id: b.id || "bk1", kind: "meal", title: b.title + " at " + fmtT(b.at), land: b.land, dur: b.dur || 60, fixedAt: b.at, lock: true, priority: 5, who: ALL.slice(), icon: "🥞", park: parkOf(b.land),
+          link: b.link || `${DL}/dining/`,
+          note: "This is a reservation you entered for " + fmtT(b.at) + ". The time on the row is when you can arrive after the previous stop. Leave that stop early if you need to be seated at " + fmtT(b.at) + ". Confirm it in the Disneyland app. A character meal may not include the regular counter menu. " + (K.FOOD_CONFIRM || "") };
+      }
       else it = meal(ev.kind, curPark);
       out.push(it); t = Math.max(t + walk(cur, it.land), ev.at) + it.dur; cur = it.land;
       if (ev.kind === "hop") curPark = second;
@@ -262,11 +277,20 @@
       BONUS.push({ id: f.id, kind: "food", title: f.place, land: f.land, dur: 25, priority: 1, icon: (f.kinds || []).includes("coffee") && !(f.kinds || []).includes("food") ? "☕" : "🍽️",
         link: f.link, note: (f.note ? f.note + " " : "") + (K.FOOD_CONFIRM || ""), who: ALL.slice(), food: true });
     });
+    const showToday = K.showsOn ? K.showsOn(P.date) : [];
+    showToday.filter(s => dayParks.includes(s.park)).forEach(s => {
+      if (inPlan.has(s.id) || BONUS.some(b => b.id === s.id)) return;
+      BONUS.push({ id: s.id, kind: "show", title: s.title, land: s.land, dur: s.planDur || 20, priority: 3, icon: s.icon || "🎭", link: s.link, times: s.times, arriveEarly: s.arriveEarly || 0,
+        note: (s.note ? s.note + " " : "") + "Times are from fan posts and can change. Check the Disneyland app that morning. The length is only a gap in the plan, not a posted runtime.",
+        who: ALL.slice(), season: true });
+    });
 
     /* ---- geo: only the parks in today's plan ---- */
     const G = {};
     items.forEach(i => { if (GEO[i.id]) G[i.id] = GEO[i.id]; });
     (K.FOOD || []).filter(f => dayParks.includes(f.park)).forEach(f => { if (GEO[f.id]) G[f.id] = GEO[f.id]; });
+    showToday.filter(s => dayParks.includes(s.park)).forEach(s => { if (GEO[s.id]) G[s.id] = GEO[s.id]; });
+    books.forEach(b => { const from = b.placeId && GEO[b.placeId]; G[b.id || "bk1"] = from || LAND_GEO[b.land]; });
     const pg = park => PARKS[park].geo;
     ["gate", "ll1", "occasion", "treat"].forEach(k => { G[k] = pg(first)[k]; });
     if (!hop) ["ll2", "ll3"].forEach(k => { G[k] = pg(first)[k]; }); // on a hopping day the app moves these bookings in time, so a fixed pin could sit in the wrong park
@@ -281,7 +305,7 @@
 
     return {
       PROFILE: P, DAY: P.date, START: arrive, GROUP: (P.groupName || "").trim(), OCC,
-      IMG: {}, T, parkNow: K.parkNow, PEOPLE, ALL, ADULTS, KIDS, LANDS, WALK, PLAN, BONUS, FOOD: K.FOOD || [], LL_ORDER, DL, GEO: G, LAND_GEO: LG,
+      IMG: {}, T, parkNow: K.parkNow, PEOPLE, ALL, ADULTS, KIDS, LANDS, WALK, PLAN, BONUS, FOOD: K.FOOD || [], SHOWS: showToday, LL_ORDER, DL, GEO: G, LAND_GEO: LG,
       MULTI: !!P.multiPass,
       PARKS: dayParks, FIRST: first, SECOND: second, HOP_AT: hopAt, START_LAND: PARKS[first].gate, PARK_INFO: PARKS, parkOf,
       PARK_LABEL: second ? `${PARKS[first].short} and ${PARKS[second].short}` : PARKS[first].name,
