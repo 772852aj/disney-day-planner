@@ -9,11 +9,15 @@ request is intercepted and answered locally. This copy leaves feedback disabled,
 hidden and the page must make no supabase.co calls.
 """
 import json
+import random
 import re
 import socket
+import struct
 import sys
+import tempfile
 import threading
 import time
+import zlib
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -56,6 +60,28 @@ def check(name, ok, detail=""):
 
 
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63fcffff3f0300050001a5f645400000000049454e44ae426082")
+
+
+def wide_png(w=480, h=200, seed=3):
+    """A wide picture: red side bars and a noisy green middle, so a center crop is green and not tiny."""
+    rng = random.Random(seed)
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    side = (w - h) // 2
+    rows = []
+    for _y in range(h):
+        px = bytearray()
+        for x in range(w):
+            if side <= x < side + h:
+                px += bytes((rng.randrange(30), 180 + rng.randrange(70), rng.randrange(30)))
+            else:
+                px += b"\xb4\x28\x28"
+        rows.append(b"\x00" + bytes(px))
+    raw = b"".join(rows)
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b"")
 DB_CALLS = []  # every request that tried to reach Supabase, so the test can prove none left the machine
 WAIT_IDS = dict(re.findall(r'^\s+(\w+): "([0-9a-f-]{36})"', (ROOT / "waits.js").read_text(), re.M))  # stop id -> live feed id, read from the app
 FEED_RE = re.compile(r"https://api\.themeparks\.wiki/.*")
@@ -182,15 +208,23 @@ def main():
         }""")
         check("Eat tab lists a Disneyland counter and tells you to confirm at the counter", eat["listed"] and eat["suggested"], str(eat))
         check("Eat controls and the tab bar are at least 44px and six tabs fit", eat["h"] >= 44 and eat["w"] >= 44 and eat["th"] >= 44 and eat["n"] == 6 and not eat["overflow"], str(eat))
-        page.evaluate("A.eatSet('day','fri'); A.eatSet('park','dca')")
+        page.evaluate("A.eatSet('park','dca')")
         page.wait_for_timeout(150)
-        fri = page.evaluate("() => document.querySelector('#view').innerText")
-        check("Friday filter shows California Adventure food and not Plaza Inn", "Pym Test Kitchen" in fri and "Plaza Inn" not in fri, fri[:180])
+        dca_food = page.evaluate("() => document.querySelector('#view').innerText")
+        check("California Adventure filter shows that park's food and not Plaza Inn", "Pym Test Kitchen" in dca_food and "Plaza Inn" not in dca_food and "Friday" not in dca_food, dca_food[:180])
+        page.evaluate("A.eatSet('park','disneyland')")
+        page.wait_for_timeout(150)
+        dl_food = page.evaluate("() => document.querySelector('#view').innerText")
+        check("Disneyland filter shows Plaza Inn on any weekday", "Plaza Inn" in dl_food and "Pym Test Kitchen" not in dl_food, dl_food[:180])
         page.evaluate("A.setNow(600); A.tab('now')")
         page.wait_for_timeout(200)
         coffee = page.evaluate("() => document.querySelector('#view').innerText")
         check("Mid-morning Now tab suggests a coffee", "coffee" in coffee.lower() and "Confirm this with the cast member" in coffee, coffee[:240])
-        page.evaluate("A.setNow(null); A.eatSet('day','auto'); A.eatSet('park','auto'); A.tab('now')")
+        page.evaluate("A.setNow(700); A.tab('now')")
+        page.wait_for_timeout(200)
+        lunch = page.evaluate("() => document.querySelector('#view').innerText")
+        check("A Friday Disneyland lunch suggestion stays in that park", "Pym" not in lunch and "Plaza Inn" in lunch or "Red Rose" in lunch or "Rancho" in lunch, lunch[:240])
+        page.evaluate("A.setNow(null); A.eatSet('park','auto'); A.tab('now')")
 
         # Feedback is disabled in this copy: the button stays hidden and nothing is posted.
         page.evaluate("A.tab('settings')")
@@ -266,23 +300,26 @@ def main():
           const used = (DD.PLAN.find(i => i.id === 'lunch') || {}).title;
           A.useFor('lunch', 'f-plaza');
           const back = (DD.PLAN.find(i => i.id === 'lunch') || {}).title;
-          const sat = DDK.defaultProfile();
-          sat.date = '2026-12-05'; sat.park = 'disneyland';
-          sat.people = [{ id: 'p1', name: 'Paula', kid: false, allergies: [] }, { id: 'p2', name: 'Sam', kid: true, age: 1, inches: 39, allergies: ['egg', 'dairy'] }];
-          sat.bookings = [{ id: 'bk1', title: 'Plaza Inn', placeId: 'f-plaza', land: 'ms', at: 10 * 60 + 20, dur: 60, link: DDK.FOOD_BY_ID['f-plaza'].link }];
-          const day = DDK.build(sat);
-          const bk = day.PLAN.find(i => i.id === 'bk1');
           const fri = DDK.defaultProfile();
-          fri.date = '2026-12-04'; fri.park = 'dca'; fri.people = sat.people;
-          const dca = DDK.build(fri);
+          fri.date = '2026-12-04'; fri.park = 'disneyland';
+          fri.people = [{ id: 'p1', name: 'Paula', kid: false, allergies: [] }, { id: 'p2', name: 'Sam', kid: true, age: 1, inches: 39, allergies: ['egg', 'dairy'] }];
+          fri.bookings = [{ id: 'bk1', title: 'Plaza Inn', placeId: 'f-plaza', land: 'ms', at: 10 * 60 + 20, dur: 60, link: DDK.FOOD_BY_ID['f-plaza'].link }];
+          const day = DDK.build(fri);
+          const bk = day.PLAN.find(i => i.id === 'bk1');
+          const hop = DDK.defaultProfile();
+          hop.date = '2026-12-04'; hop.park = 'disneyland'; hop.hop = { to: 'dca', at: 13 * 60 }; hop.people = fri.people;
+          const hopped = DDK.build(hop);
+          const foodParks = hopped.BONUS.filter(b => b.kind === 'food').map(b => hopped.parkOf(b.land));
           return { season: season.length, already: season.some(id => order.includes(id)), added, removed, saved, used, back,
             at: bk && bk.fixedAt, lock: bk && bk.lock, vivaIn: day.PLAN.concat(day.BONUS).some(i => i.id === 'h-viva'),
             paradeOff: !day.PLAN.some(i => i.id === 'h-parade') && day.BONUS.some(i => i.id === 'h-parade'),
-            friOff: !dca.PLAN.some(i => i.season) };
+            friOff: !day.PLAN.some(i => i.season), plaza: day.BONUS.concat(day.PLAN).some(i => i.id === 'f-plaza'),
+            hopFood: foodParks.includes('disneyland') && foodParks.includes('dca'),
+            noDay: (DDK.FOOD || []).every(f => f.day == null) };
         }""")
         check("Holiday shows stay off the plan until you add one", shows["season"] > 0 and not shows["already"] and shows["added"] and shows["removed"] and shows["paradeOff"] and shows["friOff"], str(shows))
         check("A save and a lunch pick update the shared plan and can be undone", shows["saved"] and shows["used"] == "Plaza Inn" and shows["back"] == "Lunch in Toontown", str(shows))
-        check("Saturday's Plaza Inn reservation is a locked 10:20 stop, and Viva Navidad is not inserted", shows["at"] == 10 * 60 + 20 and shows["lock"] and not shows["vivaIn"], str(shows))
+        check("Friday at Disneyland keeps the Plaza Inn reservation locked at 10:20, and food follows the park", shows["at"] == 10 * 60 + 20 and shows["lock"] and not shows["vivaIn"] and shows["plaza"] and shows["hopFood"] and shows["noDay"], str(shows))
         check("No errors on the seeded phone", not [e for e in errs2 if not (st2["cdn_offline"] and "cdnjs" in e)], "; ".join(errs2[:3]))
         ctx.close()
 
@@ -648,6 +685,163 @@ def main():
         check("Setup saves a California Adventure start with a hop to Disneyland", got["first"] == "dca" and got["second"] == "disneyland" and got["hop"] and got["at"] is not None, str(got))
         check("No console or page errors in the hopping setup", not [e for e in errs if not (st2["cdn_offline"] and "cdnjs" in e)], "; ".join(errs[:3]))
         ctx.close()
+
+        # Photos on a person, and more than one birthday.
+        photo_file = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+        photo_file.write(wide_png())
+        photo_file.close()
+        ctx = browser.new_context(viewport={"width": 375, "height": 812})
+        wire(ctx)
+        page = ctx.new_page()
+        errs = watch(page)
+        page.add_init_script(
+            "if(!localStorage.getItem('dd-profile')){localStorage.setItem('dd-profile',%s);localStorage.setItem('dd-intro',String(Date.now()));}"
+            % json.dumps(json.dumps(PROFILE))
+        )
+        page.goto(base)
+        page.wait_for_selector(".tabs button", timeout=15000)
+        until(page, "() => !!window.A")
+        page.evaluate("() => { try { document.querySelector('#intro, .intro')?.remove(); } catch (e) {} }")
+        words = page.evaluate("""() => {
+          const people = [
+            {id:'p1', name:'Sam', kid:false},
+            {id:'p2', name:'Calvin', kid:true, age:6, inches:48},
+          ];
+          const day = Object.assign({}, DD.PROFILE, {people: people});
+          const one = DDK.build(Object.assign({}, day, {occasion:{type:'birthday', forId:'p1', label:''}}));
+          const two = DDK.build(Object.assign({}, day, {occasion:{type:'birthday', forId:'p1', forIds:['p2','p1'], label:''}}));
+          const junk = DDK.build(Object.assign({}, day, {people: people.map(p => Object.assign({}, p, p.id === 'p1' ? {photo:'javascript:alert(1)', birthday:'soon'} : {})), occasion:{type:'none', forId:'all', label:''}}));
+          const who = junk.PROFILE.people.find(p => p.id === 'p1');
+          return { one: one.OCC.tag, two: two.OCC.tag, title: two.PLAN.find(i => i.id === 'occasion').title, ids: two.OCC.ids, photo: who.photo || '', birthday: who.birthday || '', clean: DDK.cleanPhoto('data:image/svg+xml;base64,AAAA') };
+        }""")
+        check("An older plan with only forId still names that one birthday", words["one"] == "Sam's birthday", str(words))
+        check("Two birthdays read as both names", words["two"] == "Sam & Calvin's birthdays" and words["ids"] == ["p1", "p2"] and "Sam & Calvin's birthdays button" in words["title"], str(words))
+        check("A photo that is not a small JPEG is dropped", words["photo"] == "" and words["birthday"] == "" and words["clean"] == "", str(words))
+        page.evaluate("A.tab('family')")
+        page.wait_for_timeout(200)
+        hit = page.locator(".avhit").first.bounding_box()
+        check("The family photo button is at least 44px", hit and hit["width"] >= 44 and hit["height"] >= 44, str(hit))
+        with page.expect_file_chooser() as picked:
+            page.locator(".avhit").first.click()
+        picked.value.set_files(photo_file.name)
+        until(page, "() => { const i = document.querySelector('.person .av img'); return !!(i && i.naturalWidth >= 96); }")
+        saved = page.evaluate("""() => {
+          const p = JSON.parse(localStorage.getItem('dd-profile')).people.find(x => x.id === 'p1');
+          const st = JSON.parse(localStorage.getItem('dd-state')).profile.people.find(x => x.id === 'p1');
+          const img = document.querySelector('.person .av img');
+          const c = document.createElement('canvas');
+          c.width = img.naturalWidth; c.height = img.naturalHeight;
+          const g = c.getContext('2d');
+          g.drawImage(img, 0, 0);
+          const px = g.getImageData(c.width / 2, c.height / 2, 1, 1).data;
+          return { prefix: p.photo.slice(0, 23), n: p.photo.length, same: st.photo === p.photo, w: c.width, h: c.height, r: px[0], g: px[1], b: px[2] };
+        }""")
+        jpeg = page.evaluate("() => JSON.parse(localStorage.getItem('dd-profile')).people.find(x => x.id === 'p1').photo")
+        check("Uploading a photo saves a square JPEG under 40KB on the person and in the shared plan",
+              saved["prefix"] == "data:image/jpeg;base64," and saved["n"] <= 40 * 1024 and saved["same"] and saved["w"] == saved["h"] and 96 <= saved["w"] <= 256 and saved["g"] > saved["r"] + 40 and saved["g"] > saved["b"] + 40,
+              str(saved))
+        page.reload()
+        page.wait_for_selector(".tabs button", timeout=15000)
+        until(page, "() => !!window.A")
+        page.evaluate("() => { try { document.querySelector('#intro, .intro')?.remove(); } catch (e) {} }")
+        page.evaluate("A.tab('family')")
+        until(page, "() => { const i = document.querySelector('.person .av img'); return !!(i && i.naturalWidth >= 96); }")
+        kept = page.evaluate("() => { const p = JSON.parse(localStorage.getItem('dd-profile')).people.find(x => x.id === 'p1'); const i = document.querySelector('.person .av img'); return i && i.getAttribute('src') === p.photo; }")
+        check("The photo is still there after a reload", kept)
+        page.evaluate("A.tab('now')")
+        page.wait_for_timeout(200)
+        check("The photo shows anywhere an avatar is drawn", page.evaluate("() => !!document.querySelector('.who .av img')"))
+        page.evaluate("A.tab('day')")
+        page.wait_for_timeout(150)
+        page.evaluate("() => { const row = document.querySelector('#view .rowwrap'); if (row) row.click(); }")
+        page.wait_for_timeout(150)
+        check("The photo shows on a Day tab chip", page.evaluate("() => !!document.querySelector('.who .av img')"))
+        page.evaluate("A.tab('family')")
+        page.locator("input[type=date]").first.fill("2019-04-02")
+        page.wait_for_timeout(100)
+        check("A birthday date typed on Family is saved on that person", page.evaluate("() => JSON.parse(localStorage.getItem('dd-profile')).people.find(x => x.id === 'p1').birthday") == "2019-04-02")
+        page.get_by_role("button", name="Remove photo").click()
+        page.wait_for_timeout(150)
+        gone = page.evaluate("""() => {
+          const p = JSON.parse(localStorage.getItem('dd-profile')).people.find(x => x.id === 'p1');
+          const card = document.querySelector('.person');
+          return { photo: !p.photo, img: !card.querySelector('img'), letter: card.querySelector('.av b').textContent };
+        }""")
+        check("Remove photo falls back to the colored initial", gone == {"photo": True, "img": True, "letter": "A"}, str(gone))
+        check("No console or page errors while editing a photo", not [e for e in errs if not (st2["cdn_offline"] and "cdnjs" in e) and "Failed to load resource" not in e], "; ".join(errs[:3]))
+        ctx.close()
+
+        ctx = browser.new_context(viewport={"width": 375, "height": 812})
+        wire(ctx)
+        page = ctx.new_page()
+        errs = watch(page)
+        page.goto(base + "?setup")
+        page.wait_for_selector("[data-nav=next]", timeout=15000)
+        page.fill("[data-k=date]", "2027-06-01")
+        page.locator("[data-nav=next]").click()
+        page.wait_for_selector("[data-photo='0']", timeout=10000)
+        ph = page.locator("[data-photo='0']").bounding_box()
+        check("Setup can add a photo from the person's circle", page.locator("#setupPhoto, [data-photo='0']").count() >= 1 and ph and ph["width"] >= 44 and ph["height"] >= 44, str(ph))
+        page.fill("[data-k='people.0.name']", "Sam")
+        page.fill("[data-k='people.0.birthday']", "2018-06-01")
+        page.locator("[data-add]").click()
+        page.fill("[data-k='people.1.name']", "Calvin")
+        page.locator("[data-kid='1:1']").click()
+        page.wait_for_timeout(100)
+        page.select_option("[data-k='people.1.age']", "7")
+        for _ in range(4):
+            if page.locator("[data-occ=birthday]").count():
+                break
+            page.locator("[data-nav=next]").click()
+            page.wait_for_timeout(120)
+        page.locator("[data-occ=birthday]").click()
+        page.wait_for_timeout(100)
+        page.locator("[data-bday=p1]").click()
+        page.locator("[data-bday=p2]").click()
+        page.locator("[data-nav=finish]").click()
+        page.wait_for_selector(".tabs button", timeout=15000)
+        until(page, "() => !!window.DD")
+        made = page.evaluate("""() => {
+          const p = JSON.parse(localStorage.getItem('dd-profile'));
+          return { ids: p.occasion.forIds, forId: p.occasion.forId, tag: DD.OCC.tag, bday: p.people[0].birthday };
+        }""")
+        check("Setup saves two birthday people and still sets forId", made == {"ids": ["p1", "p2"], "forId": "p1", "tag": "Sam & Calvin's birthdays", "bday": "2018-06-01"}, str(made))
+        check("No console or page errors in birthday setup", not [e for e in errs if not (st2["cdn_offline"] and "cdnjs" in e)], "; ".join(errs[:3]))
+        ctx.close()
+
+        party = dict(PROFILE, groupName="Test", people=[
+            {"id": "p1", "name": "Sam", "kid": False, "photo": jpeg},
+            {"id": "p2", "name": "Calvin", "kid": True, "age": 6, "inches": 48},
+            {"id": "p3", "name": "Ana", "kid": False},
+        ], occasion={"type": "birthday", "forId": "p1", "forIds": ["p1", "p2"], "label": ""})
+        ctx = browser.new_context(viewport={"width": 375, "height": 812})
+        wire(ctx)
+        page = ctx.new_page()
+        errs = watch(page)
+        page.add_init_script("localStorage.setItem('dd-profile',%s);" % json.dumps(json.dumps(party)))
+        page.goto(base + "?intro=hold")
+        page.wait_for_selector("#ifam figure.star", timeout=15000)
+        finale = page.evaluate("""() => {
+          const box = f => { const r = f.getBoundingClientRect(); return {l: r.left, r: r.right, t: r.top, b: r.bottom}; };
+          const overlap = (a, b) => a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
+          const figs = [...document.querySelectorAll('#ifam figure')].map(f => ({
+            who: f.getAttribute('data-who'), star: f.classList.contains('star'),
+            x: Math.round(parseFloat(f.style.left)), y: Math.round(parseFloat(f.style.top)),
+            tag: (f.querySelector('small') || {}).textContent || '',
+            mark: (f.querySelector('.ph b') || {}).textContent || '',
+            photo: !!f.querySelector('img'), initial: (f.querySelector('.ini') || {}).textContent || '',
+            box: box(f),
+          }));
+          const stars = figs.filter(f => f.star);
+          const rest = figs.filter(f => !f.star);
+          return { duo: document.querySelector('#intro').classList.contains('duo'), stars, restHit: rest.some(f => stars.some(s => overlap(f.box, s.box))), starHit: stars.length === 2 && overlap(stars[0].box, stars[1].box) };
+        }""")
+        stars = finale["stars"]
+        placed = len(stars) == 2 and stars[0]["who"] == "p1" and stars[0]["x"] == 38 and stars[0]["y"] == 22 and stars[0]["photo"] and stars[0]["tag"] == "birthday" and stars[0]["mark"] == "★" and stars[1]["who"] == "p2" and stars[1]["x"] == 62 and stars[1]["y"] == 22 and not stars[1]["photo"] and stars[1]["initial"] == "C" and stars[1]["tag"] == "birthday" and stars[1]["mark"] == "★"
+        check("Both birthday people get finale fireworks near the middle", finale["duo"] and placed and not finale["starHit"] and not finale["restHit"], str(finale))
+        check("No console or page errors during the intro", not [e for e in errs if not (st2["cdn_offline"] and "cdnjs" in e)], "; ".join(errs[:3]))
+        ctx.close()
+        Path(photo_file.name).unlink(missing_ok=True)
 
         browser.close()
     srv.shutdown()

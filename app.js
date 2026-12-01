@@ -26,7 +26,7 @@
     holdUntil: null, llReturn: {}, profile: D.PROFILE, updatedAt: null,
   });
   let state = blank();
-  let local = { nowOverride: null, tab: "now", remoteAt: null, syncStatus: SYNC_ON ? "…" : "this phone", base: CFG.disneyMapTiles === false ? "street" : "park", eatPark: "auto", eatDay: "auto", eatKind: "all" };
+  let local = { nowOverride: null, tab: "now", remoteAt: null, syncStatus: SYNC_ON ? "…" : "this phone", base: CFG.disneyMapTiles === false ? "street" : "park", eatPark: "auto", eatKind: "all" };
   try {
     const cached = localStorage.getItem("dd-state"); if (cached) state = { ...blank(), ...JSON.parse(cached) };
     const l = localStorage.getItem("dd-local"); if (l) local = { ...local, ...JSON.parse(l) };
@@ -68,6 +68,41 @@
 
   /* ---------- people / heights ---------- */
   const inches = p => (state.prefs.heights && state.prefs.heights[p]) || D.PEOPLE[p].inches;
+  let photoNote = "";
+  function profileLists() {
+    const lists = [];
+    const push = prof => { if (prof && Array.isArray(prof.people) && lists.indexOf(prof.people) < 0) lists.push(prof.people); };
+    push(state.profile); push(D.PROFILE);
+    if (!lists.length && D.PROFILE) { state.profile = D.PROFILE; push(D.PROFILE); }
+    return lists;
+  }
+  function editPerson(id, fn) {
+    profileLists().forEach(list => { const p = list.find(x => x.id === id); if (p) fn(p); });
+    try { localStorage.setItem("dd-profile", JSON.stringify(state.profile || D.PROFILE)); } catch (e) { }
+    commit();
+  }
+  function photoInput() {
+    let input = document.getElementById("photoFile");
+    if (input) return input;
+    input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.id = "photoFile";
+    input.hidden = true;
+    input.addEventListener("change", () => {
+      const id = input.getAttribute("data-for");
+      const file = input.files && input.files[0];
+      input.value = "";
+      if (!file || !id) return;
+      window.DDK.fitPhoto(file).then(url => {
+        photoNote = "";
+        if (D.PEOPLE[id]) D.PEOPLE[id].photo = url;
+        editPerson(id, p => { p.photo = url; });
+      }, ex => { photoNote = ex.message || "That photo could not be used."; render(); });
+    });
+    document.body.appendChild(input);
+    return input;
+  }
   // A height guessed from age, within 2 inches of a limit, must be measured before anyone relies on it.
   const guessNear = (p, item) => !!item.minInches && !!D.PEOPLE[p].estimated && !(state.prefs.heights && state.prefs.heights[p]) && Math.abs(inches(p) - item.minInches) <= 2;
   const canRide = (p, item) => !item.minInches || inches(p) >= item.minInches;
@@ -385,6 +420,18 @@
     pref(k, v) { state.prefs[k] = k === "departure" ? +v : v; commit(); },
     llReturn(id, v) { state.llReturn[id] = v; commit(); },
     height(id, v) { state.prefs.heights = { ...(state.prefs.heights || {}), [id]: +v }; commit(); },
+    pickPhoto(id) {
+      if (!D.PEOPLE[id]) return;
+      const input = photoInput();
+      input.setAttribute("data-for", id);
+      input.click();
+    },
+    clearPhoto(id) { photoNote = ""; if (D.PEOPLE[id]) D.PEOPLE[id].photo = ""; editPerson(id, p => { delete p.photo; }); },
+    birthday(id, v) {
+      const birthday = window.DDK.cleanBirthday(v);
+      if (D.PEOPLE[id]) D.PEOPLE[id].birthday = birthday;
+      editPerson(id, p => { if (birthday) p.birthday = birthday; else delete p.birthday; });
+    },
     allergy(id, which, on) {
       if (which !== "egg" && which !== "dairy") return;
       const people = state.profile && Array.isArray(state.profile.people) ? state.profile.people : null;
@@ -435,7 +482,6 @@
     },
     eatSet(k, v) {
       if (k === "park" && ["auto", "all", "dca", "disneyland"].includes(v)) local.eatPark = v;
-      if (k === "day" && ["auto", "all", "fri", "sat"].includes(v)) local.eatDay = v;
       if (k === "kind" && ["all", "kids", "coffee", "snack", "safe", "near", "rain"].includes(v)) local.eatKind = v;
       persistLocal(); render();
     },
@@ -514,7 +560,8 @@
 
   function avatar(p, size = 36) {
     const P = D.PEOPLE[p];
-    return `<span class="av" style="--s:${size}px;background:${P.color}" title="${esc(P.name)}"><b>${esc(P.short)}</b></span>`;
+    const photo = window.DDK.cleanPhoto(P.photo);
+    return `<span class="av${photo ? " hasphoto" : ""}" style="--s:${size}px;background:${P.color}" title="${esc(P.name)}">${photo ? `<img alt="" src="${esc(photo)}" onerror="this.remove()">` : ""}<b>${esc(P.short)}</b></span>`;
   }
   const iconOf = item => item.icon || KIND_ICON[item.kind] || "✦";
   // Every stop gets a small illustrated tile (an emoji on its land's color). No photos are used anywhere.
@@ -769,7 +816,14 @@
   function renderFamily() {
     const kids = D.KIDS;
     const occ = D.OCC;
-    return `<div class="family">${D.ALL.map(p => { const P = D.PEOPLE[p]; return `<div class="person">${avatar(p, 72)}<h3>${esc(P.name)}</h3><small>${P.role === "kid" ? inches(p) + " in" : "adult"}</small></div>`; }).join("")}</div>
+    return `<div class="family">${D.ALL.map(p => { const P = D.PEOPLE[p]; const photo = window.DDK.cleanPhoto(P.photo); return `<div class="person">
+        <button type="button" class="avhit" onclick="A.pickPhoto('${aid(p)}')" aria-label="${photo ? "Change photo of" : "Add a photo of"} ${esc(P.name)}">${avatar(p, 72)}</button>
+        <div class="meta"><h3>${esc(P.name)}</h3><small>${P.role === "kid" ? inches(p) + " in" : "adult"}</small>
+          <label class="sfield">Birthday <small>Optional</small><input type="date" value="${esc(P.birthday || "")}" onchange="A.birthday('${aid(p)}', this.value)"></label>
+          ${photo ? `<button type="button" class="btn" onclick="A.clearPhoto('${aid(p)}')">Remove photo</button>` : ""}
+        </div></div>`; }).join("")}</div>
+      <p class="hint">Tap a circle to add a photo from your camera or library. A birthday date is optional. The fireworks use the names you chose in setup.</p>
+      ${photoNote ? `<p class="hint">${esc(photoNote)}</p>` : ""}
       <h2 class="sec">Who can ride</h2>
       <table class="rides"><tr><th>Ride</th><th>Min</th>${kids.map(k => `<th>${esc(D.PEOPLE[k].name.slice(0, 7))}</th>`).join("")}</tr>
       ${D.PLAN.concat(D.BONUS).filter(i => i.kind === "ride").map(i => `<tr><td>${esc(i.title)}</td><td>${i.minInches ? i.minInches + '"' : "any"}</td>${kids.map(k => `<td class="${guessNear(k, i) ? "no" : canRide(k, i) ? "ok" : "no"}">${guessNear(k, i) ? "Measure first" : canRide(k, i) ? "Yes" : "No"}</td>`).join("")}</tr>`).join("")}</table>
@@ -831,13 +885,11 @@
 
   function renderEat(R) {
     const land = focusLand(R);
-    const parkNow = D.parkOf(land);
-    const dayNow = parkNow === "dca" ? "fri" : "sat";
-    const parkF = !local.eatPark || local.eatPark === "auto" ? parkNow : local.eatPark;
-    const dayF = !local.eatDay || local.eatDay === "auto" ? dayNow : local.eatDay;
+    const todayParks = D.PARKS && D.PARKS.length ? D.PARKS : [D.parkOf(land)];
+    const parkF = !local.eatPark || local.eatPark === "auto" ? "today" : local.eatPark;
     const kind = local.eatKind || "all";
     const chip = (on, label, key, val) => `<button class="chip ${on ? "on" : ""}" aria-pressed="${on ? "true" : "false"}" onclick="A.eatSet('${key}','${val}')">${esc(label)}</button>`;
-    const placeOk = f => (parkF === "all" || f.park === parkF) && (dayF === "all" || f.day === dayF);
+    const placeOk = f => parkF === "all" || (parkF === "today" ? todayParks.includes(f.park) : f.park === parkF);
     const scoped = foodList().filter(placeOk);
     const mode = foodWindow(now());
     const meal = bestFood(scoped, land, "meal");
@@ -882,14 +934,10 @@
         <div class="actions"><button class="btn ${saved ? "on" : ""}" aria-pressed="${saved ? "true" : "false"}" onclick="A.save('${aid(f.id)}')">${saved ? "Saved" : "Save"}</button>${mapBtn}${mealBtn("lunch")}${mealBtn("dinner")}${f.link ? `<a class="btn" href="${esc(f.link)}" target="_blank" rel="noopener">Disney page</a>` : ""}</div>
       </article>`;
     }).join("");
-    const crossed = (parkF === "dca" && dayF === "sat") || (parkF === "disneyland" && dayF === "fri");
-    const empty = crossed
-      ? "Friday in this list is California Adventure, and Saturday is Disneyland. Pick the matching park, or choose All."
-      : "Nothing on this list matches those filters.";
+    const empty = "Nothing on this list matches those filters.";
     return `<div class="eat">
       <p class="hint">Prices and names are copied from the posts. Menus change. ${esc(window.DDK.FOOD_CONFIRM)}</p>
-      <div class="chips" role="group" aria-label="Park">${chip(parkF === parkNow && local.eatPark !== "all" && local.eatPark !== "dca" && local.eatPark !== "disneyland", "Today", "park", "auto")}${chip(parkF === "all", "All parks", "park", "all")}${chip(parkF === "dca" && local.eatPark === "dca", "California Adventure", "park", "dca")}${chip(parkF === "disneyland" && local.eatPark === "disneyland", "Disneyland", "park", "disneyland")}</div>
-      <div class="chips" role="group" aria-label="Day">${chip(dayF === dayNow && local.eatDay !== "all" && local.eatDay !== "fri" && local.eatDay !== "sat", "This day", "day", "auto")}${chip(dayF === "all", "All days", "day", "all")}${chip(dayF === "fri" && local.eatDay === "fri", "Friday", "day", "fri")}${chip(dayF === "sat" && local.eatDay === "sat", "Saturday", "day", "sat")}</div>
+      <div class="chips" role="group" aria-label="Park">${chip(parkF === "today", "Today", "park", "auto")}${chip(parkF === "all", "All parks", "park", "all")}${chip(parkF === "dca", "California Adventure", "park", "dca")}${chip(parkF === "disneyland", "Disneyland", "park", "disneyland")}</div>
       <div class="chips" role="group" aria-label="Kind">${chip(kind === "all", "All", "kind", "all")}${chip(kind === "kids", "Kids", "kind", "kids")}${chip(kind === "coffee", "Coffee", "kind", "coffee")}${chip(kind === "snack", "Snacks", "kind", "snack")}${chip(kind === "safe", "Ask about egg and dairy", "kind", "safe")}${chip(kind === "near", "Near the next stop", "kind", "near")}${chip(kind === "rain", "Rain", "kind", "rain")}</div>
       ${sug.length ? `<h2 class="sec">Suggested</h2>${sug.join("")}` : ""}
       <h2 class="sec">Places</h2>
