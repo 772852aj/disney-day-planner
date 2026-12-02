@@ -790,8 +790,10 @@
       const win = parseWin(state.llReturn[id]);
       const booked = parseWin(state.llBookedAt && state.llBookedAt[id]);
       if (!win || !booked) return;
-      const open = Math.min(win[0], booked[0] + 120);
-      if (best == null || open < best) best = open;
+      const byHour = booked[0] + 120;
+      const at = Math.min(win[0], byHour);
+      const via = at === byHour ? "hours" : "window";
+      if (!best || at < best.at) best = { at, via };
     });
     return best;
   }
@@ -799,10 +801,12 @@
     if (!D.MULTI) return "";
     const open = nextBookOpen();
     const nowM = now();
-    const ready = open != null && nowM >= open;
-    const when = open == null
+    const ready = open && nowM >= open.at;
+    const when = !open
       ? "Type the return window and the time you booked it on the ride. The next booking opens when you tap in, or 120 minutes after you booked, whichever comes first."
-      : (ready ? "You can book the next Lightning Lane now." : "Next Lightning Lane booking opens at " + fmt(open) + ".");
+      : open.via === "hours"
+        ? (ready ? "You can book the next Lightning Lane now." : "Next Lightning Lane booking opens at " + fmt(open.at) + ".")
+        : "You can book the next one when you tap in, as early as " + fmt(open.at) + ". Two hours after booking is later than that.";
     return `<div class="notice ll" id="llbanner"><b>Open the Disneyland app to book next.</b> ${esc(when)} <a href="https://disneyland.disney.go.com/faq/lightning-lane-passes/booking-window/" target="_blank" rel="noopener">Disney's booking FAQ</a> says you can book the next one once you redeem a selection, or after 2 hours have passed since you made it.
       <span class="actions"><a class="btn sm" href="https://disneyland.disney.go.com/guest-services/lightning-lane-passes/" target="_blank" rel="noopener">Lightning Lane page</a><a class="btn sm" href="disneyland://">Try the Disneyland app</a></span>
       <span class="hint">Disney has not published a disneyland:// address. If that button does nothing, open the app from your home screen.</span></div>`;
@@ -923,13 +927,14 @@
       const times = (s.times || []).map(fmt).join(", ");
       const first = (s.times || [])[0];
       const leave = first != null ? ` Leave by ${fmt(first - (s.arriveEarly || 0))} for the first showing.` : "";
+      const from = s.source ? " Source: " + s.source + "." : "";
       const on = state.order.includes(s.id);
       const btn = on ? `<button class="btn sm" onclick="A.remove('${aid(s.id)}')">Remove</button>` : `<button class="btn sm" onclick="A.add('${aid(s.id)}')">Add</button>`;
-      return `<div class="pool"><span>${esc(s.title)}<small>${esc((times || "Time not listed") + leave)}</small></span>${btn}</div>`;
+      return `<div class="pool"><span>${esc(s.title)}<small>${esc((times || "Time not listed") + leave + from)}</small></span>${btn}</div>`;
     };
     return `<h2 class="sec">Holiday shows</h2>
       ${mine.length ? `<div class="group">${mine.map(row).join("")}</div>` : ""}
-      <p class="hint">Times are from fan posts and can change. Nothing here is added unless you tap Add. Check the Disneyland app that morning.</p>
+      <p class="hint">Each line names where the time came from. Nothing here is added unless you tap Add. Check the Disneyland app that morning.</p>
       ${viva ? `<p class="hint">Disney ¡Viva Navidad! Street Party is at California Adventure on Saturday and Sunday. It is listed here and not added to this plan.</p>` : ""}`;
   }
 
@@ -1097,7 +1102,7 @@
   function renderTickets() {
     if (!ticketLoaded && window.DDTickets) {
       ticketLoaded = true;
-      DDTickets.all().then(rows => { ticketRows = rows; if (local.tab === "tickets") render(); }).catch(() => { ticketNote = "Tickets could not be read on this phone."; if (local.tab === "tickets") render(); });
+      DDTickets.all().then(rows => { ticketRows = rows; if (local.tab === "tickets") render(); }).catch(() => { ticketLoaded = false; ticketNote = "Tickets could not be read on this phone."; if (local.tab === "tickets") render(); });
     }
     const cards = D.ALL.map(id => {
       const shot = ticketRows.find(r => r.id === id);

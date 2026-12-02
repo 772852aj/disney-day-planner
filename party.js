@@ -21,6 +21,7 @@ window.DDParty = (function () {
     const young = kids.filter(k => k.age == null || k.age < 7);
     const withInches = item && ACCOMPANY[item.id] ? ACCOMPANY[item.id] : 0;
     const needCompanion = can.filter(k => withInches && (k.inches || 0) < withInches);
+    const tallAdults = adults.filter(a => !withInches || (a.inches || 0) >= withInches);
     const offers = !!(item && /Rider Switch/i.test(item.note || ""));
     const lines = [];
     let conflict = "";
@@ -34,7 +35,9 @@ window.DDParty = (function () {
       conflict = "Someone is too short, and Rider Switch needs a second adult to wait with them.";
     }
 
-    if (needCompanion.length > 1 && tooShort.length && adults.length < needCompanion.length + 1) {
+    if (needCompanion.length && withInches && !tallAdults.length) {
+      conflict = "Riders under " + withInches + " inches need a companion who is " + withInches + " inches or taller, and nobody in the group is that tall.";
+    } else if (needCompanion.length > 1 && tooShort.length && adults.length < needCompanion.length + 1) {
       conflict = "Riders under " + withInches + " inches need a companion who is " + withInches + " inches or taller. One adult stays with " + names(tooShort) + ", so only one companion is free for " + names(needCompanion) + ". Ride one child at a time, then swap.";
     } else if (needCompanion.length && adults.length) {
       lines.push("Under " + withInches + " inches, " + names(needCompanion) + " must ride with someone who is " + withInches + " inches or taller.");

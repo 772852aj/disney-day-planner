@@ -2,7 +2,7 @@
   Live ride waits. On the day of the visit only, this asks ThemeParks.wiki (https://themeparks.wiki, free) how long each
   line is right now, and whether a ride is down or closed. app.js shows the answers and the planner uses the standby waits.
   It asks only for the parks in the day's plan (one feed per park, so two on a hopping day).
-  Asks no more than once every 2 minutes, only while the page is on screen, and says nothing if a feed cannot be reached.
+  Asks no more than once every 2 minutes, only while the page is on screen. If a feed cannot be reached, the page says waits are unavailable and keeps the usual ride lengths.
   Waits older than 15 minutes are treated as missing, park by park. Needs a credit link wherever waits show (see app.js).
 */
 window.DDWait = (function () {
