@@ -26,7 +26,7 @@
     holdUntil: null, llReturn: {}, profile: D.PROFILE, updatedAt: null,
   });
   let state = blank();
-  let local = { nowOverride: null, tab: "now", remoteAt: null, syncStatus: SYNC_ON ? "…" : "this phone", base: CFG.disneyMapTiles === false ? "street" : "park", eatPark: "auto", eatKind: "all" };
+  let local = { nowOverride: null, tab: "now", remoteAt: null, syncStatus: SYNC_ON ? "…" : "this phone", base: CFG.disneyMapTiles === false ? "street" : "park", eatPark: "auto", eatKind: "all", calvinSafe: false };
   try {
     const cached = localStorage.getItem("dd-state"); if (cached) state = { ...blank(), ...JSON.parse(cached) };
     const l = localStorage.getItem("dd-local"); if (l) local = { ...local, ...JSON.parse(l) };
@@ -492,6 +492,7 @@
     eatSet(k, v) {
       if (k === "park" && ["auto", "all", "dca", "disneyland"].includes(v)) local.eatPark = v;
       if (k === "kind" && ["all", "kids", "coffee", "snack", "safe", "near", "rain"].includes(v)) local.eatKind = v;
+      if (k === "calvin") local.calvinSafe = v === "on" ? true : v === "off" ? false : !local.calvinSafe;
       persistLocal(); render();
     },
     eatFilters(open) { eatSheet = !!open; render(); },
@@ -775,6 +776,7 @@
   function bestFood(places, land, mode) {
     const rows = [];
     places.forEach(f => (f.items || []).forEach(it => {
+      if (local.calvinSafe && !(window.DDK && DDK.safeForCalvin && DDK.safeForCalvin(it))) return;
       if (mode === "meal" && !it.kid) return;
       if (mode === "coffee" && !it.coffee) return;
       const w = walkMin(land, f.land);
@@ -970,6 +972,7 @@
         const keys = need.length ? need : ["egg", "dairy"];
         items = items.filter(it => keys.every(a => it[a] === "unknown" || it[a] === "free"));
       }
+      if (local.calvinSafe) items = items.filter(it => window.DDK.safeForCalvin(it));
       if (!items.length) return "";
       const landName = D.LANDS[f.land] ? D.LANDS[f.land].name : "";
       const parkName = D.PARK_INFO && D.PARK_INFO[f.park] ? D.PARK_INFO[f.park].short : "";
@@ -988,7 +991,11 @@
         <div class="ehd"><span class="thumb art" style="--c:${D.LANDS[f.land] ? D.LANDS[f.land].color : "#4a5568"}">${svgImg("assets/kinds/" + kindImgFor.kind + ".svg", 22, "kico")}</span>
           <div><h3>${esc(f.place)}</h3><p class="sub"><span>${esc(parkName)}${landName ? " · " + esc(landName) : ""}${w != null ? " · " + w + " min from here" : ""}${f.rain ? " · a rain spot in the notes" : ""}</span></p></div>
           <button class="btn sm icon ${saved ? "on" : ""}" aria-pressed="${saved ? "true" : "false"}" aria-label="${saved ? "Saved" : "Save"} ${esc(f.place)}" title="${saved ? "Saved" : "Save"}" onclick="A.save('${aid(f.id)}')">${saved ? ICON.heartOn : ICON.heart}</button></div>
-        <ul>${items.map(it => `<li><b>${esc(it.name)}</b><span class="price ${it.price ? "" : "none"}" ${it.price ? "" : `title="Price not shown in the post"`}>${esc(it.price || "No price shown")}</span>${it.desc ? `<small>${esc(it.desc)}</small>` : ""}<span class="alls" aria-hidden="true">${algTags(it)}</span><span class="vh">${esc(window.DDK.allergenLine(it))}</span></li>`).join("")}</ul>
+        <ul>${items.map(it => {
+          const ask = (it.desc || "").indexOf("usual recipe still names") >= 0;
+          const badge = window.DDK.safeForCalvin(it) ? `<span class="tag free">${ask ? "Ask first" : "Safe for Calvin"}</span>` : "";
+          return `<li><b>${esc(it.name)}</b><span class="price ${it.price ? "" : "none"}" ${it.price ? "" : `title="Price not listed on Disney's menu"`}>${esc(it.price || "No price listed")}</span>${it.desc ? `<small>${esc(it.desc)}</small>` : ""}<span class="alls" aria-hidden="true">${badge}${algTags(it)}</span><span class="vh">${esc(window.DDK.allergenLine(it))}</span></li>`;
+        }).join("")}</ul>
         ${f.note ? `<p class="note">${esc(f.note)}</p>` : ""}
         <p class="src">From ${esc(f.source || "the notes")}.</p>
         <div class="actions">${mealBtn("lunch")}${mealBtn("dinner")}${mapBtn}${f.link ? `<a class="btn quiet sm" href="${esc(f.link)}" target="_blank" rel="noopener">Disney page</a>` : ""}</div>
@@ -1018,10 +1025,10 @@
     </div>` : "";
     const shown = cards.split("<article").length - 1;
     return `<div class="eat">
-      <p class="info">Prices and names are copied from the posts. Menus change. ${esc(window.DDK.FOOD_CONFIRM)}</p>
+      <p class="info">Ask for the allergy-friendly menu at quick-service counters. Disney lists items made without egg and without milk. Tell the cast member before you order. Menus change. ${esc(window.DDK.FOOD_CONFIRM)}</p>
       ${sug.length ? `<h2 class="sec">Suggested</h2><div class="sugs">${sug.join("")}</div>` : ""}
       <div class="sechead"><h2 class="sec">Places${shown ? " · " + shown : ""}</h2><button class="filterbtn ${parkLabel ? "on" : ""}" aria-expanded="${eatSheet ? "true" : "false"}" aria-haspopup="dialog" onclick="A.eatFilters(true)">${ICON.filter}Filters${parkLabel ? `<i>1</i><span class="vh">: ${esc(parkLabel)}</span>` : ""}</button></div>
-      <div class="chips kindrow" role="group" aria-label="Kind">${kinds.map(kchip).join("")}</div>
+      <div class="chips kindrow" role="group" aria-label="Kind"><button class="chip ${local.calvinSafe ? "on" : ""}" aria-pressed="${local.calvinSafe ? "true" : "false"}" onclick="A.eatSet('calvin','toggle')"><span class="pill"><span>Safe for Calvin</span></span></button>${kinds.map(kchip).join("")}</div>
       ${cards || emptyState("eat-empty", "Nothing on this list matches those filters.")}
       ${sheet}
     </div>`;
