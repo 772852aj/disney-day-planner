@@ -172,7 +172,9 @@ select.swap { flex: 1 1 100%; height: 44px; border: 1px solid var(--field-line);
 .whochip span { max-width: 46px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .whochip.on { opacity: 1; color: var(--ink); }
 .whochip.on .av { box-shadow: 0 0 0 2px var(--gold); }
-.whochip.no { opacity: .2; }
+.whochip.no { opacity: 1; }
+.whochip.no .av { filter: grayscale(1); opacity: .45; }
+.whochip.no .av::after { content: ""; position: absolute; left: 8%; right: 8%; top: 50%; height: 2px; background: #e7b3b3; transform: rotate(-18deg); border-radius: 2px; z-index: 2; }
 
 /* ---------- pools and groups ---------- */
 .group { background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r2); overflow: hidden; }
@@ -493,6 +495,25 @@ body.park .fam small { color: #0d1131; text-shadow: 0 0 3px #fff, 0 1px 2px #fff
 .sheet h3 { font-weight: 650; font-size: var(--t-title); line-height: 26px; margin-top: 2px; letter-spacing: -.015em; }
 .sheet .sub { margin-top: 3px; }
 .sheet .note { font-size: var(--t-meta); line-height: 18px; color: var(--ink2); margin-top: 12px; }
+.llbox { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-top: 8px; }
+.llbox label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink2); flex: 1 1 120px; }
+.llbox input { border: 1px solid var(--field-line); background: var(--field); color: var(--ink); border-radius: 10px; padding: 8px 10px; font-size: 16px; }
+.leaveby { font-size: 13px; color: var(--gold); margin: 4px 0 0; }
+.tag.risk { color: #ffd7b0; background: rgba(180, 90, 20, .28); }
+.pool.char img { flex: none; }
+.filein { position: absolute; width: 1px; height: 1px; opacity: 0; }
+label.btn { position: relative; }
+.qthumb { border: 0; background: #fff; padding: 4px; border-radius: 8px; margin: 8px 14px 12px; }
+.qthumb img { width: 72px; height: 72px; object-fit: cover; display: block; }
+#qrfull { position: fixed; inset: 0; z-index: 80; background: #0b1026; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; }
+#qrfull img { width: min(100%, 320px); height: auto; max-height: 70vh; object-fit: contain; background: #fff; }
+#qrfull p { font-size: 15px; line-height: 1.4; text-align: center; max-width: 34rem; }
+#qrfull .x { position: absolute; top: max(16px, env(safe-area-inset-top)); right: 16px; }
+.svc { background: none !important; border: 0 !important; }
+.svc b { display: block; background: rgba(13, 17, 49, .88); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .35); }
+.mapnote { position: absolute; left: 12px; right: 76px; top: calc(58px + env(safe-area-inset-top)); z-index: 500; font-size: 12px; line-height: 16px; color: #fff; text-shadow: 0 1px 2px #0d1131, 0 0 4px #0d1131; pointer-events: none; }
+.notice .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.notice .hint { display: block; margin-top: 8px; }
 .sheet .note:empty { display: none; }
 .sheet .who { margin-top: 12px; }
 .sheet .actions { margin-top: 12px; }
