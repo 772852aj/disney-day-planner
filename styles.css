@@ -273,11 +273,13 @@ select.swap { flex: 1 1 100%; height: 44px; border: 1px solid var(--field-line);
 .sug span { font-size: var(--t-meta); line-height: 18px; }
 .eatcard { background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r2); padding: 14px 14px 12px; margin: 10px 0; }
 .eatcard .ehd { display: flex; align-items: center; gap: 12px; }
-.eatcard .ehd > div { flex: 1; min-width: 0; }
+.eatcard .ehdmain { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; }
+.eatcard .ehdcopy { min-width: 0; }
 .eatcard h3 { font-size: var(--t-head); font-weight: 600; line-height: 22px; }
 .eatcard .sub { margin-top: 1px; }
+.eatcard:not(.open) ul, .eatcard:not(.open) .note, .eatcard:not(.open) .src, .eatcard:not(.open) .actions { display: none; }
 .eatcard ul { list-style: none; padding: 0; margin: 8px 0 0; }
-.eatcard li { padding: 10px 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+.eatcard li { padding: 10px 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 12px; align-items: center; }
 .eatcard li b { font-weight: 500; font-size: var(--t-body); line-height: 20px; }
 .eatcard li .price { color: var(--gold); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 .eatcard li .price.none { color: var(--ink3); font-weight: 500; font-size: 12px; }
@@ -500,8 +502,17 @@ body.park .fam small { color: #0d1131; text-shadow: 0 0 3px #fff, 0 1px 2px #fff
 .llbox input { border: 1px solid var(--field-line); background: var(--field); color: var(--ink); border-radius: 10px; padding: 8px 10px; font-size: 16px; }
 .leaveby { font-size: 13px; color: var(--gold); margin: 4px 0 0; }
 .tag.risk { color: #ffd7b0; background: rgba(180, 90, 20, .28); }
+.pool.char { align-items: flex-start; flex-wrap: wrap; }
+.pool.char > span:not(.charbtns) { flex: 1 1 180px; min-width: 0; }
+.pool.char .charbtns { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .pool.char img { flex: none; width: 36px; height: 36px; object-fit: cover; }
 .pool.char img.face { border-radius: 50%; }
+#mapsheet { position: fixed; inset: 0; z-index: 40; }
+#mapsheet[hidden] { display: none; }
+#mapsheet .ebg { position: absolute; inset: 0; border: 0; padding: 0; background: rgba(9, 8, 28, .55); }
+#mapsheet .esheet { max-height: min(78vh, 640px); overflow: auto; }
+#mapsheet .nearlist .pool { width: 100%; background: none; border: 0; border-radius: 0; color: inherit; font: inherit; text-align: left; }
+#mapsheet .nearlist b { color: var(--gold); font-weight: 600; white-space: nowrap; }
 .filein { position: absolute; width: 1px; height: 1px; opacity: 0; }
 label.btn { position: relative; }
 .qthumb { border: 0; background: #fff; padding: 4px; border-radius: 8px; margin: 8px 14px 12px; }
