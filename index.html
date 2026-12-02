@@ -5,18 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Day Planner">
 <meta name="theme-color" content="#0b1026">
 <title>Disney Day Planner</title>
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="icons/icon-16.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" href="splash/splash-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3)" href="splash/splash-1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="splash/splash-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3)" href="splash/splash-1284x2778.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,400..600,0..100;1,9..144,400..600,0..100&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb" crossorigin="anonymous">
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
 <div id="setup" hidden></div>
@@ -41,7 +46,7 @@
 </div>
 <div id="mapwrap" hidden>
   <div id="map"></div>
-  <div class="maptitle"><p class="eyebrow">Disneyland Park</p><h2>The route</h2></div>
+  <div class="maptitle"><p class="eyebrow">Disneyland Park</p></div>
   <div class="mapui">
     <button class="mbtn wide" onclick="A.mapFit()" aria-label="Show the whole park"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg><span>Whole park</span></button>
     <button class="mbtn" id="locbtn" onclick="A.locate()" aria-label="Show my location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg></button>
@@ -50,12 +55,12 @@
   <div id="sheet" class="sheet"></div>
 </div>
 <nav class="tabs">
-  <button data-tab="now" onclick="A.tab('now')">Now</button>
-  <button data-tab="day" onclick="A.tab('day')">Day</button>
-  <button data-tab="map" onclick="A.tab('map')">Map</button>
-  <button data-tab="eat" onclick="A.tab('eat')">Eat</button>
-  <button data-tab="family" onclick="A.tab('family')">Family</button>
-  <button data-tab="settings" onclick="A.tab('settings')">Settings</button>
+  <button data-tab="now" onclick="A.tab('now')"><img class="tabidle" src="assets/tabs/now.svg" alt=""><img class="tabon" src="assets/tabs/now-fill.svg" alt=""><span>Now</span></button>
+  <button data-tab="day" onclick="A.tab('day')"><img class="tabidle" src="assets/tabs/day.svg" alt=""><img class="tabon" src="assets/tabs/day-fill.svg" alt=""><span>Day</span></button>
+  <button data-tab="map" onclick="A.tab('map')"><img class="tabidle" src="assets/tabs/map.svg" alt=""><img class="tabon" src="assets/tabs/map-fill.svg" alt=""><span>Map</span></button>
+  <button data-tab="eat" onclick="A.tab('eat')"><img class="tabidle" src="assets/tabs/eat.svg" alt=""><img class="tabon" src="assets/tabs/eat-fill.svg" alt=""><span>Eat</span></button>
+  <button data-tab="family" onclick="A.tab('family')"><img class="tabidle" src="assets/tabs/family.svg" alt=""><img class="tabon" src="assets/tabs/family-fill.svg" alt=""><span>Family</span></button>
+  <button data-tab="settings" onclick="A.tab('settings')"><img class="tabidle" src="assets/tabs/settings.svg" alt=""><img class="tabon" src="assets/tabs/settings-fill.svg" alt=""><span>Settings</span></button>
 </nav>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO" crossorigin="anonymous"></script>
 <script src="config.js"></script>
