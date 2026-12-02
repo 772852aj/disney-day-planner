@@ -9,6 +9,7 @@ window.DDSetup = (function () {
   const clone = o => JSON.parse(JSON.stringify(o));
   const TOUR = { disneyland: ["ms", "hub", "ff", "fl", "tt", "tl", "al", "nos", "fr", "cc", "ge"], dca: K.PARKS.dca.tour }; // must-do list order, by land
   const other = park => (park === "dca" ? "disneyland" : "dca");
+  const KIND_ICON = ["ride", "meet", "show", "meal", "treat", "break", "travel", "task", "food", "coffee"]; // line icons in assets/kinds, so the list never shows emoji
   const dayParks = () => [S.park].concat(S.hop && S.hop.to ? [S.hop.to] : []);
   const mustToday = () => S.mustDo.filter(id => K.CATALOG.some(c => c.id === id && dayParks().includes(K.parkOf(c.land)))); // what will actually be saved
   let S, step = 0, err = "", root, opts, napTouched = false;
@@ -21,7 +22,7 @@ window.DDSetup = (function () {
   /* ---------- screens ---------- */
   const SCREENS = [
     {
-      eyebrow: "Step 1 of 5", title: "Where and <em>when</em>",
+      eyebrow: "Step 1 of 5", title: "Where and when<span class=\"dot\">.</span>",
       lead: "A few quick questions build your day plan. It takes about two minutes and everything stays on this device.",
       html: () => `
         <label class="sfield">Park
@@ -46,7 +47,7 @@ window.DDSetup = (function () {
       },
     },
     {
-      eyebrow: "Step 2 of 5", title: "Who is <em>coming</em>",
+      eyebrow: "Step 2 of 5", title: "Who is coming<span class=\"dot\">.</span>",
       lead: "Names and the kids' ages. Heights decide which rides everyone can do, so enter a height if you know it. If you do not, the app estimates it from age.",
       html: () => `
         <label class="sfield">Trip name <small>Optional. It becomes the title, like The Rivera family.</small>
@@ -61,26 +62,25 @@ window.DDSetup = (function () {
             ${S.people.length > 1 ? `<button class="rm" data-rm="${i}" aria-label="Remove ${esc(p.name || "this person")}">×</button>` : ""}
             <div class="phrow">
               <button type="button" class="avhit" data-photo="${i}" aria-label="${photo ? "Change photo of" : "Add a photo of"} ${esc(p.name || "this person")}">
-                <span class="av${photo ? " hasphoto" : ""}" style="--s:72px;background:${col}">${photo ? `<img alt="" src="${esc(photo)}" onerror="this.remove()">` : ""}<b>${esc(ini)}</b></span>
+                <span class="av${photo ? " hasphoto" : ""}" style="--s:52px;background:${col}">${photo ? `<img alt="" src="${esc(photo)}" onerror="this.remove()">` : ""}<b>${esc(ini)}</b></span>
               </button>
-              <div>
-                <p class="lead" style="margin:0;font-size:13px">Tap the circle to add a photo from your camera or library.</p>
-                ${photo ? `<button type="button" class="btn" data-clear-photo="${i}">Remove photo</button>` : ""}
+              <div class="phtext">
+                <label class="sfield">Name<input data-k="people.${i}.name" data-t="str" value="${esc(p.name)}" placeholder="First name" maxlength="20" autocomplete="off"></label>
+                ${photo ? `<button type="button" class="btn sm" data-clear-photo="${i}">Remove photo</button>` : `<p>Tap the circle to add a photo.</p>`}
               </div>
             </div>
-            <label class="sfield">Name<input data-k="people.${i}.name" data-t="str" value="${esc(p.name)}" placeholder="First name" maxlength="20" autocomplete="off"></label>
             <div class="seg2" role="group" aria-label="Adult or child"><button data-kid="${i}:0" class="${p.kid ? "" : "on"}">Adult</button><button data-kid="${i}:1" class="${p.kid ? "on" : ""}">Child</button></div>
             ${p.kid ? `<div class="two">
               <label class="sfield">Age<select data-k="people.${i}.age" data-t="num" data-redraw="1">${Array.from({ length: 18 }, (_, a) => `<option value="${a}" ${p.age === a ? "selected" : ""}>${a === 0 ? "Under 1" : a}</option>`).join("")}</select></label>
               <label class="sfield">Height<select data-k="people.${i}.inches" data-t="numOrNull" data-redraw="1"><option value="">Estimate it</option>${Array.from({ length: 39 }, (_, h) => 28 + h).map(h => `<option value="${h}" ${p.inches === h ? "selected" : ""}>${h} in</option>`).join("")}</select></label>
             </div>
-            ${!p.inches && p.age != null ? `<p class="lead" style="margin:0;font-size:13px">Estimated at about ${K.estimateInches(p.age)} in. Measure before you go if a ride limit matters.</p>` : ""}` : ""}
+            ${!p.inches && p.age != null ? `<p class="small">Estimated at about ${K.estimateInches(p.age)} in. Measure before you go if a ride limit matters.</p>` : ""}` : ""}
             <label class="sfield">Birthday <small>Optional</small><input type="date" data-k="people.${i}.birthday" data-t="str" value="${esc(p.birthday || "")}"></label>
             <div class="algrow" role="group" aria-label="Allergies">
               <label class="alg"><input type="checkbox" data-alg="${i}:egg" ${(p.allergies || []).includes("egg") ? "checked" : ""}> Egg</label>
               <label class="alg"><input type="checkbox" data-alg="${i}:dairy" ${(p.allergies || []).includes("dairy") ? "checked" : ""}> Dairy</label>
             </div>
-            <p class="lead" style="margin:0;font-size:13px">Optional. The food list uses this, and you still confirm every order at the counter.</p>
+            <p class="small">Allergies are optional. The food list uses them, and you still confirm every order at the counter.</p>
           </div>`;
         }).join("")}
         <button class="btn" data-add="1">+ Add another person</button>`,
@@ -93,7 +93,7 @@ window.DDSetup = (function () {
       },
     },
     {
-      eyebrow: "Step 3 of 5", title: "Naps, breaks and <em>meals</em>",
+      eyebrow: "Step 3 of 5", title: "Naps, breaks and meals<span class=\"dot\">.</span>",
       lead: "The plan puts these in first and builds the rides around them.",
       html: () => `
         <label class="tog"><div><span>Someone needs a nap or quiet break</span><small>A rest stop in the middle of the day, trimmed automatically if a show needs the time</small></div><input type="checkbox" data-k="nap.on" data-t="bool" data-redraw="1" ${S.nap.on ? "checked" : ""}></label>
@@ -113,7 +113,7 @@ window.DDSetup = (function () {
       },
     },
     {
-      eyebrow: "Step 4 of 5", title: "Your must-do <em>rides</em>",
+      eyebrow: "Step 4 of 5", title: "Your must-do rides<span class=\"dot\">.</span>",
       lead: "Tap anything you do not want to miss. The plan puts these in first and fills the rest of the day around them. Skip this and the planner picks a good mix.",
       html: () => {
         const names = S.people.map(p => ({ n: p.name, h: heightOf(p), est: !!p.kid && !p.inches }));
@@ -130,18 +130,18 @@ window.DDSetup = (function () {
             const close = i.minInches ? names.filter(x => x.est && Math.abs(x.h - i.minInches) <= 2) : []; // an age-based guess this near the limit is not safe to trust
             const note = i.minInches ? (short.length === names.length ? `<span class="warn">${i.minInches} in, nobody is tall enough</span>` : short.length ? `${i.minInches} in. ${esc(short.map(x => x.n).join(", "))} too short, use Rider Switch` : close.length ? `${i.minInches} in. Measure ${esc(close.map(x => x.n).join(", "))} first, the height is a guess` : `${i.minInches} in, everyone clears it`) : (i.kind === "ride" ? "Any height" : i.kind === "meet" ? "Character meet" : "Show");
             return `<button class="pick ${sel.has(i.id) ? "on" : ""}" data-pick="${i.id}" ${i.minInches && short.length === names.length ? "disabled style=opacity:.4" : ""}>
-              <span class="thumb art" style="--c:${K.LANDS[i.land].color}"><i>${i.icon || "✦"}</i></span>
+              <span class="thumb art" style="--c:${K.LANDS[i.land].color}"><img class="kico" src="assets/kinds/${KIND_ICON.includes(i.kind) ? i.kind : "ride"}.svg" alt="" width="22" height="22"></span>
               <span><b>${esc(i.title)}</b><small>${note}</small></span><span class="mark">✓</span></button>`;
           }).join("")}`).join("");
       },
       check: () => {},
     },
     {
-      eyebrow: "Step 5 of 5", title: "Celebrating <em>anything</em>",
+      eyebrow: "Step 5 of 5", title: "Celebrating anything<span class=\"dot\">.</span>",
       lead: () => `Birthdays, anniversaries and first visits add a free ${S.park === "dca" ? "Chamber of Commerce" : "City Hall"} button and a treat stop to the day.`,
       html: () => `
         <div class="chips" role="group" aria-label="Occasion">${[["none", "Nothing special"], ["birthday", "Birthday"], ["anniversary", "Anniversary"], ["first", "First visit"], ["other", "Something else"]].map(([v, l]) => `<button data-occ="${v}" class="${S.occasion.type === v ? "on" : ""}">${l}</button>`).join("")}</div>
-        ${S.occasion.type === "birthday" ? `<p class="grp">Whose birthday?</p><div class="chips" role="group" aria-label="Whose birthday?"><button type="button" data-bday="all" class="${!(S.occasion.forIds || []).length ? "on" : ""}">Not sure</button>${S.people.map(p => `<button type="button" data-bday="${p.id}" class="${(S.occasion.forIds || []).includes(p.id) ? "on" : ""}">${esc(p.name || "Someone")}</button>`).join("")}</div><p class="lead" style="margin:8px 0 0;font-size:13px">Tap everyone who is celebrating. The intro gives each of them fireworks.</p>` : ""}
+        ${S.occasion.type === "birthday" ? `<p class="grp">Whose birthday?</p><div class="chips" role="group" aria-label="Whose birthday?"><button type="button" data-bday="all" class="${!(S.occasion.forIds || []).length ? "on" : ""}">Not sure</button>${S.people.map(p => `<button type="button" data-bday="${p.id}" class="${(S.occasion.forIds || []).includes(p.id) ? "on" : ""}">${esc(p.name || "Someone")}</button>`).join("")}</div><p class="small">Tap everyone who is celebrating. The intro gives each of them fireworks.</p>` : ""}
         ${S.occasion.type === "other" ? `<label class="sfield">What are you celebrating?<input data-k="occasion.label" data-t="str" value="${esc(S.occasion.label)}" placeholder="Graduation, retirement, a big win" maxlength="40" autocomplete="off"></label>` : ""}
         <div class="recap">${recap()}</div>`,
       check: () => {},
