@@ -517,6 +517,10 @@ body.setup { padding-bottom: 24px; }
 #setup .nav .btn:not(.primary) { background: transparent; border-color: transparent; box-shadow: none; color: var(--gold); font-weight: 600; }
 #setup .nav .btn.primary { margin-left: auto; min-width: 120px; }
 #setup .err { color: var(--late); font-size: var(--t-meta); background: var(--late-bg); border-radius: var(--r1); padding: 10px 12px; }
+#setup .joinbox { background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r2); padding: 14px; display: grid; gap: 12px; }
+#setup .joinbox p { margin: 0; color: var(--ink2); font-size: var(--t-meta); line-height: 18px; }
+#setup .joinbox .err { color: var(--late); }
+#setup .joinbox .btn { width: 100%; }
 #setup .person-card { background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r2); padding: 14px; display: grid; gap: 12px; position: relative; }
 #setup .person-card .seg2 { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(255,255,255,.07); border: 1px solid var(--line); }
 #setup .person-card .seg2 button { flex: 1; border: 0; background: transparent; border-radius: 999px; height: 32px; font-weight: 600; font-size: var(--t-meta); color: var(--ink2); }

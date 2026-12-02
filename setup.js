@@ -25,6 +25,14 @@ window.DDSetup = (function () {
       eyebrow: "Step 1 of 5", title: "Where and when<span class=\"dot\">.</span>",
       lead: "A few quick questions build your day plan. It takes about two minutes and everything stays on this device.",
       html: () => `
+        <div class="joinbox">
+          <p>Already have an invite? Paste the link or the group code. This joins their plan. It does not start a new one.</p>
+          <label class="sfield">Invite link or group code
+            <input id="joinPaste" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="Paste the link or the group code">
+          </label>
+          <button type="button" class="btn" id="joinGo">Join my family's plan</button>
+          <p class="err" id="joinErr" hidden></p>
+        </div>
         <label class="sfield">Park
           <select data-k="park" data-t="str" data-redraw="1">${Object.keys(K.PARKS).map(k => `<option value="${k}" ${S.park === k ? "selected" : ""}>${esc(K.PARKS[k].name)}</option>`).join("")}</select>
           <small>${S.hop.to ? "The park you start in. Your park reservation is for this one." : "Both parks at the Disneyland Resort in Anaheim are built in."}</small>
@@ -184,6 +192,13 @@ window.DDSetup = (function () {
   function rerenderKeepScroll() { const y = window.scrollY; const a = document.activeElement; const key = a && a.getAttribute && a.getAttribute("data-k"); render(); window.scrollTo(0, y); if (key) { const el = root.querySelector(`[data-k="${key}"]`); if (el && el.tagName !== "SELECT") el.focus(); } }
 
   function wire() {
+    const joinBtn = document.getElementById("joinGo");
+    if (joinBtn) joinBtn.addEventListener("click", () => {
+      const input = document.getElementById("joinPaste");
+      const res = window.DDJoin && window.DDJoin.go(input ? input.value : "");
+      const errEl = document.getElementById("joinErr");
+      if (res && res.error && errEl) { errEl.hidden = false; errEl.textContent = res.error; }
+    });
     root.querySelectorAll("[data-k]").forEach(el => {
       const ev = el.tagName === "INPUT" && el.type === "text" ? "input" : "change";
       el.addEventListener(ev, () => {

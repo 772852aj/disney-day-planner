@@ -148,7 +148,7 @@ PROFILE = {
 }
 
 
-GROUP_SLUG = "g" + "ab" * 16  # the shape shareOn mints, so a join can be told from a new group
+GROUP_SLUG = "g" + "ab" * 16
 GROUP_URL = "https://dxaqcbdkucnljgggrazm.supabase.co"
 GROUP_KEY = "sb_publishable_kn6A98PTF3KO627dGbc3aA_eulLX-sF"
 PLAN_BODY = json.dumps([{"state": {"profile": PROFILE}, "updated_at": "2026-12-02T12:00:00.000Z"}])
@@ -170,7 +170,6 @@ def join_token(obj):
 
 
 def install_plan(ctx):
-    """Answer the group's plan locally. Registered after wire(), so these calls stay out of DB_CALLS."""
     calls = []
 
     def handler(route):
@@ -505,7 +504,6 @@ def main():
         check("A join that would replace a saved plan asks first and keeps it when declined", len(dialogs) == 1 and "replace" in dialogs[0].lower() and kept["group"] == "Local" and kept["slug"] == "oldslugoldslug", str(dialogs) + str(kept))
         ctx.close()
 
-        # 2d. Standalone app, empty storage, paste the group code. Must join that slug and not create one.
         ctx = browser.new_context(viewport={"width": 375, "height": 812})
         wire(ctx)
         paste_calls = install_plan(ctx)
@@ -532,6 +530,9 @@ def main():
         else:
             sharing_off = False
         check("A joined phone shows Turn sharing off, not a new group", sharing_off, pasted["heading"])
+        if same:
+            sent = page.evaluate("A.inviteLink()")
+            check("The invite that gets texted keeps the join in the query", "?join=" in sent and "#join=" not in sent, sent)
         bare = browser.new_context(viewport={"width": 375, "height": 812})
         wire(bare)
         bpage = bare.new_page()

@@ -2,7 +2,6 @@
   "name": "Disney Day Planner",
   "short_name": "Day Planner",
   "description": "A plan for one day at Disneyland Park.",
-  "start_url": "./",
   "display": "standalone",
   "background_color": "#0b1026",
   "theme_color": "#0b1026",
