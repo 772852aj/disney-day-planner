@@ -367,6 +367,11 @@ def main():
         page.wait_for_timeout(150)
         dl_food = page.evaluate("() => document.querySelector('#view').innerText")
         check("Disneyland filter shows Plaza Inn on any weekday", "Plaza Inn" in dl_food and "Pym Test Kitchen" not in dl_food, dl_food[:180])
+        page.evaluate("A.eatSet('park','disneyland'); A.eatSet('calvin','on'); A.tab('eat')")
+        page.wait_for_timeout(150)
+        calvin = page.evaluate("() => document.querySelector('#view').innerText")
+        check("Safe for Calvin keeps the hot dog and drops the cheese quesadilla", "All-Beef Hot Dog" in calvin and "Safe for Calvin" in calvin and "Cheese Quesadilla" not in calvin and "allergy-friendly menu" in calvin, calvin[:240])
+        page.evaluate("A.eatSet('calvin','off')")
         page.evaluate("A.eatSet('park','dca'); A.eatSet('kind','rain'); A.tab('eat')")
         page.wait_for_timeout(200)
         empty = page.evaluate("""() => {
@@ -381,7 +386,8 @@ def main():
         page.evaluate("A.setNow(700); A.tab('now')")
         page.wait_for_timeout(200)
         lunch = page.evaluate("() => document.querySelector('#view').innerText")
-        check("A Friday Disneyland lunch suggestion stays in that park", "Pym" not in lunch and "Plaza Inn" in lunch or "Red Rose" in lunch or "Rancho" in lunch, lunch[:240])
+        dl_lunch = ("Plaza Inn", "Red Rose", "Rancho", "Galactic", "Refreshment", "Jolly", "Hungry Bear", "Docking", "Alien Pizza", "Daisy", "Stage Door", "Harbour", "Golden Horseshoe")
+        check("A Friday Disneyland lunch suggestion stays in that park", "Pym" not in lunch and "Flo's" not in lunch and any(n in lunch for n in dl_lunch), lunch[:240])
         page.evaluate("A.setNow(null); A.eatSet('park','auto'); A.eatSet('kind','all'); A.tab('now')")
 
         # Feedback is disabled in this copy: the button stays hidden and nothing is posted.
@@ -422,19 +428,26 @@ def main():
             check("Map library loads under the security policy and integrity hash", page.evaluate("() => !!window.L") and page.locator(".leaflet-container").count() == 1)
         catalog = page.evaluate("""() => {
           const bad = [];
-          (DDK.FOOD || []).forEach(f => (f.items || []).forEach(it => {
-            ['egg', 'dairy'].forEach(a => { if (it[a] === 'free') bad.push(f.id + ' ' + it.name); });
-            if (!['contains', 'likely', 'unknown', 'free'].includes(it.egg) || !['contains', 'likely', 'unknown', 'free'].includes(it.dairy)) bad.push('value ' + f.id);
-          }));
+          let both = 0, official = 0;
+          (DDK.FOOD || []).forEach(f => {
+            const src = String(f.source || '');
+            if (src.indexOf('https://disneyland.disney.go.com/dining/') === 0) official++;
+            (f.items || []).forEach(it => {
+              if (it.egg === 'free' && it.dairy === 'free') both++;
+              if ((it.egg === 'free' || it.dairy === 'free') && src.indexOf('https://disneyland.disney.go.com/dining/') !== 0) bad.push('free ' + f.id);
+              if (!['contains', 'likely', 'unknown', 'free'].includes(it.egg) || !['contains', 'likely', 'unknown', 'free'].includes(it.dairy)) bad.push('value ' + f.id);
+              if (DDK.safeForCalvin(it) !== (it.egg === 'free' && it.dairy === 'free')) bad.push('safe ' + f.id);
+            });
+          });
           const fri = DDK.showsOn('2026-12-04').map(s => s.id);
           const sat = DDK.showsOn('2026-12-05').map(s => s.id);
           const woc = (DDK.showsOn('2026-12-04').find(s => s.id === 'h-woc') || {}).times || [];
           const pins = (DDK.FOOD || []).filter(f => DDK.GEO[f.id] && DDK.GEO[f.id].length === 2).map(f => f.id);
           const copied = (() => { const p = DDK.defaultProfile(); p.people = [{ id: 'p1', name: 'Paula', kid: false, allergies: [] }, { id: 'p2', name: 'Sam', kid: true, age: 1, inches: 30, allergies: ['egg', 'dairy'] }]; return DDK.build(p).PEOPLE.p2.allergies; })();
           let rejected = false; try { const p = DDK.defaultProfile(); p.people = [{ id: 'p1', name: 'Ana', kid: false, allergies: ['peanut'] }]; DDK.build(p); } catch (e) { rejected = true; }
-          return { places: (DDK.FOOD || []).length, shows: (DDK.SEASON_SHOWS || []).length, bad, friViva: fri.includes('h-viva'), satViva: sat.includes('h-viva'), mirabelFri: fri.includes('h-mirabel'), mirabelSat: sat.includes('h-mirabel'), woc, pins: pins.length, copied, rejected, allergies: DDK.defaultProfile().people[0].allergies };
+          return { places: (DDK.FOOD || []).length, shows: (DDK.SEASON_SHOWS || []).length, bad, both, official, friViva: fri.includes('h-viva'), satViva: sat.includes('h-viva'), mirabelFri: fri.includes('h-mirabel'), mirabelSat: sat.includes('h-mirabel'), woc, pins: pins.length, copied, rejected, allergies: DDK.defaultProfile().people[0].allergies };
         }""")
-        check("Food list has a pin and an allergen value for every place, and nothing is marked free", catalog["places"] >= 12 and catalog["pins"] == catalog["places"] and catalog["bad"] == [], str(catalog["bad"])[:180])
+        check("Every place has a pin and a Disney menu source, and free means both lists when Calvin can eat it", catalog["places"] >= 40 and catalog["pins"] == catalog["places"] and catalog["official"] == catalog["places"] and catalog["both"] >= 20 and catalog["bad"] == [], str(catalog["bad"])[:180] + " both " + str(catalog.get("both")))
         check("Friday shows include Mirabel and not Viva Navidad, and Saturday is the reverse", catalog["mirabelFri"] and not catalog["mirabelSat"] and not catalog["friViva"] and catalog["satViva"] and catalog["shows"] >= 14, str(catalog))
         check("World of Color keeps the posted 9:00 and 10:15 pm times", catalog["woc"] == [21 * 60, 22 * 60 + 15], str(catalog["woc"]))
         check("Allergies on a person are kept, and an unknown allergen is rejected", catalog["copied"] == ["egg", "dairy"] and catalog["rejected"] and catalog["allergies"] == [], str(catalog["copied"]))
