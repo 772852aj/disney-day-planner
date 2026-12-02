@@ -233,6 +233,13 @@ def main():
         page.evaluate("A.tab('map')")
         page.wait_for_timeout(400)
         check("The open map still has no heading button", page.get_by_role("button", name="Show which way I'm facing").count() == 0)
+        pill = page.evaluate("""() => {
+          const sh = document.querySelector('#sheet');
+          const bar = document.querySelector('.tabs').getBoundingClientRect();
+          const r = sh ? sh.getBoundingClientRect() : { bottom: 0 };
+          return { open: !!(sh && sh.classList.contains('open')), text: sh ? sh.innerText : '', gap: bar.top - r.bottom };
+        }""")
+        check("The closed map is a slim pill above the tabs", pill["open"] is False and "Tap a pin" in pill["text"] and pill["gap"] > 0, str(pill))
         page.evaluate("A.tab('eat')")
         page.evaluate("A.eatSet('park','dca')")
         page.wait_for_timeout(150)

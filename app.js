@@ -961,10 +961,9 @@
       <div class="esheet">
         <div class="ehead"><h2>Filters</h2><button class="x" onclick="A.eatFilters(false)" aria-label="Close">×</button></div>
         <p class="eyebrow">Park</p>
-        <div class="chips">${fopt(parkF === "disneyland", "Disneyland", "disneyland")}${fopt(parkF === "dca", "California Adventure", "dca")}</div>
+        <div class="chips">${fopt(parkF === "today", "Today's parks", "auto")}${fopt(parkF === "disneyland", "Disneyland", "disneyland")}${fopt(parkF === "dca", "California Adventure", "dca")}${fopt(parkF === "all", "All parks", "all")}</div>
         <p class="eyebrow">Day</p>
-        <p class="hint">${esc(dateLabel())}</p>
-        <div class="chips">${fopt(parkF === "today", "This visit", "auto")}${fopt(parkF === "all", "All parks", "all")}</div>
+        <p class="hint">${esc(dateLabel())}. This plan is one day.</p>
       </div>
     </div>` : "";
     return `<div class="eat">
@@ -1112,12 +1111,12 @@
     if (compassOn) return;
     if (!window.DeviceOrientationEvent) { compassMsg = "This phone does not share its compass with web pages."; render(); return; }
     if (!compassListening) { compassListening = true; window.addEventListener("deviceorientationabsolute", onOrient); window.addEventListener("deviceorientation", onOrient); }
-    const wait = () => setTimeout(() => { if (!compassOn) { compassMsg = "No compass reading yet. Move the phone in a figure eight, then tap the button again."; render(); } }, 3000);
+    const wait = () => setTimeout(() => { if (!compassOn) { compassMsg = "No compass reading yet. Move the phone in a figure eight, then tap the location button again."; render(); } }, 3000);
     if (typeof DeviceOrientationEvent.requestPermission === "function") {
       DeviceOrientationEvent.requestPermission().then(st => {
         if (st === "granted") wait();
-        else { compassMsg = "Direction is blocked. Close Safari completely, open this page again, tap the button and choose Allow."; render(); }
-      }).catch(() => { compassMsg = "Tap the button again and choose Allow."; render(); });
+        else { compassMsg = "Direction is blocked. Close Safari completely, open this page again, tap the location button, and choose Allow."; render(); }
+      }).catch(() => { compassMsg = "Tap the location button again and choose Allow."; render(); });
     } else wait();
   }
   function focusPin(id) {

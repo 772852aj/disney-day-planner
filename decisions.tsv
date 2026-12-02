@@ -6,3 +6,5 @@ ts	phase	decision	why	evidence	result
 2026-12-02T00:36:43Z	eat	Pointed empty states at eat-empty, stops-empty, and swap-empty	The first names omitted -empty and the browser 404ed	tests/smoke.py empty food check	tests green
 2026-12-02T00:36:43Z	eat	Day in the filter sheet is this visit or all parks, plus the date	Food data has no per-day field, and eatSet park values already mean today, one park, or all	app.js renderEat	open
 2026-12-02T00:36:43Z	verify	Smoke test passed 112 of 112, including the new chrome checks	The predicate includes smoke.py	python3 tests/smoke.py	tests green
+2026-12-02T00:38:57Z	review	Compass errors name the location button, and Day in Filters is the visit date	The old copy told people to tap a heading button that is gone, and All parks was sitting under Day	app.js startCompass and renderEat	tests green
+2026-12-02T00:38:57Z	verify	Smoke test passed 113 of 113 after the pill check	The closed map must sit above the tab bar	python3 tests/smoke.py	tests green
