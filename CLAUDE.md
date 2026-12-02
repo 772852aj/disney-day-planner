@@ -36,7 +36,7 @@ Keep every message plain. The user is probably not a developer.
 
 ## Rules for this project
 
-- Never commit photos of real people, Disney map images, Disney logos or artwork. Disney map tiles are loaded at runtime only. Icons are emoji and drawn shapes.
+- Never commit photos of real people, Disney map images, Disney logos or artwork. Disney map tiles are loaded at runtime only. Icons are the original line drawings in `assets/` and drawn shapes. The look ("Dusk Glass") is set by the tokens at the top of `styles.css`: glass only on what floats (tab bar, header buttons, map controls, sheets), quiet cards for content, gold for the one thing to do next.
 - Never put a secret in the repo. Group sharing uses a Supabase URL and a publishable key only. If a user pastes a secret or service key, tell them to use the publishable key instead and not to commit the secret.
 - No build step, no framework. Keep it working by opening `index.html` from a plain web server.
 - Test at 375px wide with empty storage (a private window). Check the setup flow end to end, then the Now, Day and Map tabs, and look at the browser console for errors.

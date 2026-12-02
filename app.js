@@ -466,7 +466,10 @@
     copyInvite() { const l = A.inviteLink(); const done = () => { local.shareMsg = "Link copied. Text it to the group."; persistLocal(); render(); }; (navigator.clipboard ? navigator.clipboard.writeText(l).then(done, () => prompt("Copy this link", l)) : prompt("Copy this link", l)); },
     liveWaits(on) { local.liveWaits = !!on; persistLocal(); W.refresh(); render(); },
     setNow(v) { local.nowOverride = v; persistLocal(); render(); },
-    tab(t) { local.tab = t; persistLocal(); render(); },
+    tab(t) { if (t !== "settings" && t !== local.tab) local.prevTab = t; if (t === "settings" && local.tab !== "settings") local.prevTab = local.tab; local.tab = t; persistLocal(); render(); window.scrollTo(0, 0); },
+    settings() { A.tab(local.tab === "settings" ? (local.prevTab && local.prevTab !== "settings" ? local.prevTab : "now") : "settings"); },
+    addSheet(open) { modal = open ? { add: true } : null; renderModal(); },
+    famEdit(id) { local.famOpen = local.famOpen === id ? null : id; persistLocal(); render(); },
     save(id) {
       if (!/^[A-Za-z0-9_-]+$/.test(id)) return;
       state.saved = state.saved || {};
@@ -565,7 +568,7 @@
     return KIND_FILE[item && item.kind] || "task";
   }
   const svgImg = (src, px, cls) => `<img class="${cls}" src="${src}" alt="" width="${px}" height="${px}">`;
-  const kindImg = (item, px) => svgImg((px >= 40 ? "assets/kinds/64/" : "assets/kinds/") + kindFile(item) + ".svg", px, "kico");
+  const kindImg = (item, px) => svgImg((px >= 26 ? "assets/kinds/64/" : "assets/kinds/") + kindFile(item) + ".svg", px, "kico");
   const badgeImg = (name, px) => svgImg("assets/badges/" + name + ".svg", px || 14, "bico");
   function emptyState(name, text) {
     return `<div class="empty"><img src="assets/empty/${name}.png" srcset="assets/empty/${name}@2x.png 2x, assets/empty/${name}.png 3x" alt="" width="320"><p>${esc(text)}</p></div>`;
@@ -576,16 +579,16 @@
     const photo = window.DDK.cleanPhoto(P.photo);
     return `<span class="av${photo ? " hasphoto" : ""}" style="--s:${size}px;background:${P.color}" title="${esc(P.name)}">${photo ? `<img alt="" src="${esc(photo)}" onerror="this.remove()">` : ""}<b>${esc(P.short)}</b></span>`;
   }
-  const artTile = (item, cls) => `<span class="${cls} art" style="--c:${D.LANDS[item.land].color}">${kindImg(item, cls === "thumb" ? 44 : 64)}</span>`;
+  const artTile = (item, cls, px) => `<span class="${cls} art" style="--c:${D.LANDS[item.land].color}">${kindImg(item, px || 22)}</span>`;
   function whoChips(item, editable) {
     const cur = state.who[item.id] || item.who;
     return `<div class="who">${D.ALL.map(p => {
       const ok = canRide(p, item); const on = cur.includes(p) && ok;
-      return `<button class="whochip ${on ? "on" : ""} ${ok ? "" : "no"}" ${editable && ok ? `onclick="A.toggleWho('${aid(item.id)}','${aid(p)}')"` : "disabled"} title="${ok ? "" : "too short for this ride"}">${avatar(p, 40)}<span>${esc(D.PEOPLE[p].name)}</span></button>`;
+      return `<button class="whochip ${on ? "on" : ""} ${ok ? "" : "no"}" ${editable && ok ? `onclick="A.toggleWho('${aid(item.id)}','${aid(p)}')"` : "disabled"} title="${ok ? "" : "too short for this ride"}" aria-pressed="${on ? "true" : "false"}">${avatar(p, 32)}<span>${esc(D.PEOPLE[p].name)}</span></button>`;
     }).join("")}</div>`;
   }
   const KIND = { ride: "Ride", show: "Show", meet: "Character meet", meal: "Meal", treat: "Treat", break: "Break", travel: "Travel", task: "To do", food: "Food" };
-  const kindTag = item => KIND[item.kind] ? `<span class="tag kind k-${item.kind}">${KIND[item.kind]}</span>` : "";
+  const kindText = item => KIND[item.kind] ? KIND[item.kind] + " · " : "";
   /* Live wait chip, note and credit. Nothing at all when there is no fresh data, the switch is off, or it is not the visit day. */
   function waitInfo(item) {
     const e = W.get(item.id); if (!e) return null;
@@ -646,6 +649,18 @@
     let host = $("#modal"); if (!host) { host = document.createElement("div"); host.id = "modal"; document.body.appendChild(host); }
     if (modal && modal.feedback) return; // the feedback sheet is not redrawn, so typed text is never lost
     if (!modal) { host.innerHTML = ""; host.hidden = true; document.body.classList.remove("modal-open"); return; }
+    if (modal.add) {
+      const pool = D.BONUS.filter(b => b.kind !== "food" && !state.order.includes(b.id));
+      const keep = host.dataset.key === "add" && host.querySelector(".addlist") ? host.querySelector(".addlist").scrollTop : 0;
+      host.hidden = false; document.body.classList.add("modal-open"); host.dataset.key = "add";
+      host.innerHTML = `<div class="mbg" onclick="A.addSheet(false)"></div>
+        <div class="msheet" role="dialog" aria-modal="true" aria-label="Add a stop">
+          <div class="mhead"><div><h2>Add a stop</h2><p class="sub">It goes in where it fits best. Tap Earlier or Later on the stop to move it.</p></div><button class="x" onclick="A.addSheet(false)" aria-label="Close">×</button></div>
+          <div class="addlist">${pool.length ? `<div class="group">${pool.map(b => `<div class="pool"><span>${esc(b.title)}<small>${HOPPING ? esc(parkShort(b.id)) + " · " : ""}${KIND[b.kind] ? KIND[b.kind] + " · " : ""}${b.minInches ? b.minInches + " in minimum · " : ""}${b.dur} min</small></span><button class="btn sm" onclick="A.add('${aid(b.id)}')" ${noOneTall(b) ? "disabled title='nobody is tall enough'" : ""}>Add</button></div>`).join("")}</div>` : emptyState("stops-empty", "Everything is in the plan.")}</div>
+        </div>`;
+      if (keep) host.querySelector(".addlist").scrollTop = keep;
+      return;
+    }
     const item = ITEMS[modal.id]; const { cands, prev } = swapCandidates(modal.id);
     const f = modal.f || "best";
     const passes = c => {
@@ -675,23 +690,35 @@
   const SWAP_FILTERS = [["best", "Best"], ["all", "All"], ["ride", "Rides"], ["show", "Shows"], ["meet", "Characters"], ["break", "Rest"]];
 
 
+  const ICON = {
+    pin: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s6-5.2 6-10a6 6 0 0 0-12 0c0 4.8 6 10 6 10z"/><circle cx="12" cy="11" r="2"/></svg>`,
+    swap: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13M14 4.5 17.5 8 14 11.5M20 16H7M10 12.5 6.5 16l3.5 3.5"/></svg>`,
+    chev: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>`,
+    heart: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19.5s-7.5-4.5-7.5-9.5A4 4 0 0 1 12 8a4 4 0 0 1 7.5 2c0 5-7.5 9.5-7.5 9.5z"/></svg>`,
+    heartOn: `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 19.5s-7.5-4.5-7.5-9.5A4 4 0 0 1 12 8a4 4 0 0 1 7.5 2c0 5-7.5 9.5-7.5 9.5z"/></svg>`,
+    filter: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7.5h3M12 7.5h8M4 16.5h8M17 16.5h3"/><circle cx="9.5" cy="7.5" r="2.5"/><circle cx="14.5" cy="16.5" r="2.5"/></svg>`,
+  };
   function actions(row, item) {
+    const movable = !item.lock && !row.done;
+    const extra = [
+      movable ? `<span class="mv" role="group" aria-label="Move this stop"><button class="btn sm" onclick="A.move('${aid(row.id)}',-1)">Earlier</button><button class="btn sm" onclick="A.move('${aid(row.id)}',1)">Later</button></span>` : "",
+      movable && state.pinned[row.id] ? `<button class="btn sm" onclick="A.pin('${aid(row.id)}')" title="Tap to let the planner drop this again">Kept ${badgeImg("check", 14)}</button>` : "",
+      !D.PLAN.find(p => p.id === row.id) ? `<button class="btn sm" onclick="A.remove('${aid(row.id)}')">Remove</button>` : "",
+      item.link ? `<a class="btn quiet sm" href="${esc(item.link)}" target="_blank" rel="noopener">Disney page</a>` : "",
+    ].join("");
     return `<div class="actions">
       ${row.done ? `<button class="btn" onclick="A.undo('${aid(row.id)}')">Undo</button>` :
         `<button class="btn primary" onclick="A.done('${aid(row.id)}')">Done</button>${row.id === "hop" ? "" : `<button class="btn" onclick="A.skip('${aid(row.id)}')">Skip</button>`}`}
+      ${movable ? `<button class="btn" onclick="A.swapModal('${aid(row.id)}')">${ICON.swap}Swap</button>` : ""}
       ${item.ll === true && !row.done ? `<button class="btn" onclick="var v=prompt('Lightning Lane return window, e.g. 2:15-3:15');if(v!=null)A.llReturn('${aid(row.id)}',v)">Return time</button>` : ""}
-      ${D.GEO[row.id] ? `<button class="btn quiet" onclick="A.findOnMap('${aid(row.id)}')">Map</button>` : ""}<a class="btn quiet" href="${item.link}" target="_blank" rel="noopener">Disney page</a>
-      ${!item.lock && !row.done ? `<button class="btn quiet sm" onclick="A.move('${aid(row.id)}',-1)">Earlier</button><button class="btn quiet sm" onclick="A.move('${aid(row.id)}',1)">Later</button>${state.pinned[row.id] ? `<button class="btn quiet sm" onclick="A.pin('${aid(row.id)}')" title="Tap to let the planner drop this again">Kept ${badgeImg("check", 14)}</button>` : ""}<button class="btn quiet sm" onclick="A.swapModal('${aid(row.id)}')">Swap</button>` : ""}
-      ${!D.PLAN.find(p => p.id === row.id) ? `<button class="btn quiet sm" onclick="A.remove('${aid(row.id)}')">Remove</button>` : ""}
-    </div>`;
+      ${D.GEO[row.id] ? `<button class="btn icon" onclick="A.findOnMap('${aid(row.id)}')" aria-label="Show on the map" title="Map">${ICON.pin}</button>` : ""}
+    </div>${extra ? `<div class="actions">${extra}</div>` : ""}`;
   }
   function hero(row) {
-    const item = ITEMS[row.id]; const land = D.LANDS[item.land];
+    const item = ITEMS[row.id];
     return `<article class="hero">
-      <div class="photo art" style="--c:${land.color}">${kindImg(item, 64)}</div>
-      <p class="when">Now · ${fmt(row.start)} to ${fmt(row.end)}</p>
-      <h2>${esc(item.title)}</h2>
-      <p class="sub">${kindTag(item)}<span>${esc(placeName(item))} · ${row.dur} min${row.walk ? ` · ${row.walk} min walk` : ""}</span>${tags(row, item)}</p>
+      <div class="hhead">${artTile(item, "thumb", 26)}<div><p class="when">Now · ${fmt(row.start)} to ${fmt(row.end)}</p><h2>${esc(item.title)}</h2></div></div>
+      <p class="sub"><span>${kindText(item)}${esc(placeName(item))} · ${row.dur} min${row.walk ? ` · ${row.walk} min walk` : ""}</span>${tags(row, item)}</p>
       ${waitNote(row, item)}
       <p class="note">${esc(item.note || "")}</p>
       ${whoChips(item, true)}
@@ -699,11 +726,11 @@
     </article>`;
   }
   function rowHtml(row, opts = {}) {
-    const item = ITEMS[row.id]; const land = D.LANDS[item.land];
+    const item = ITEMS[row.id];
     return `<div class="row ${row.done ? "done" : ""} ${opts.current ? "current" : ""}">
       <span class="t">${fmt(row.start)}${row.walk ? `<small>${row.walk} min walk</small>` : ""}</span>
       ${artTile(item, "thumb")}
-      <div><h3>${esc(item.title)}</h3><p class="sub">${kindTag(item)}<span>${esc(placeName(item))} · ${row.dur} min</span>${tags(row, item)}</p>${waitNote(row, item)}</div>
+      <div><h3>${esc(item.title)}</h3><p class="sub"><span>${kindText(item)}${esc(placeName(item))} · ${row.dur} min</span>${tags(row, item)}</p>${waitNote(row, item)}</div>
     </div>`;
   }
   function detail(row) {
@@ -766,9 +793,8 @@
       <p class="eyebrow">Suggested</p>
       <h2>${esc(title)}</h2>
       <p><b>${esc(hit.it.name)}</b> at ${esc(hit.f.place)}${where ? ", " + esc(where) : ""}${walk ? " · " + esc(walk) : ""} · ${esc(price)}</p>
-      <p>${esc((window.DDK && DDK.allergenLine) ? DDK.allergenLine(hit.it) : "")}</p>
-      <p>${esc((window.DDK && DDK.FOOD_CONFIRM) || "Confirm this with the cast member at the counter before you order.")}</p>
-      <div class="actions"><button class="btn" onclick="A.tab('eat')">See the food list</button>${D.GEO[hit.f.id] ? `<button class="btn" onclick="A.findOnMap('${aid(hit.f.id)}')">Map</button>` : ""}</div>
+      <p>${esc((window.DDK && DDK.allergenLine) ? DDK.allergenLine(hit.it) : "")} ${esc((window.DDK && DDK.FOOD_CONFIRM) || "Confirm this with the cast member at the counter before you order.")}</p>
+      <div class="actions"><button class="btn sm" onclick="A.tab('eat')">See the food list</button>${D.GEO[hit.f.id] ? `<button class="btn sm icon" onclick="A.findOnMap('${aid(hit.f.id)}')" aria-label="Show on the map" title="Map">${ICON.pin}</button>` : ""}</div>
     </article>`;
   }
 
@@ -781,12 +807,12 @@
     const row = s => {
       const times = (s.times || []).map(fmt).join(", ");
       const on = state.order.includes(s.id);
-      const btn = on ? `<button class="btn sm" onclick="A.remove('${aid(s.id)}')">Remove</button>` : `<button class="btn sm" onclick="A.add('${aid(s.id)}')">Add to the day</button>`;
+      const btn = on ? `<button class="btn sm" onclick="A.remove('${aid(s.id)}')">Remove</button>` : `<button class="btn sm" onclick="A.add('${aid(s.id)}')">Add</button>`;
       return `<div class="pool"><span>${esc(s.title)}<small>${esc(times || "Time not listed")}</small></span>${btn}</div>`;
     };
     return `<h2 class="sec">Holiday shows</h2>
+      ${mine.length ? `<div class="group">${mine.map(row).join("")}</div>` : ""}
       <p class="hint">Times are from fan posts and can change. Nothing here is added unless you tap Add. Check the Disneyland app that morning.</p>
-      ${mine.map(row).join("")}
       ${viva ? `<p class="hint">Disney ¡Viva Navidad! Street Party is at California Adventure on Saturday and Sunday. It is listed here and not added to this plan.</p>` : ""}`;
   }
 
@@ -803,9 +829,9 @@
       <div class="late"><span>Running late?</span><button class="btn" onclick="A.late(15)">+15 min</button><button class="btn" onclick="A.late(30)">+30</button><button class="btn" onclick="A.late(60)">+60</button></div>
       ${holidayBlock()}
       ${D.MULTI && nextLL ? `<div class="notice ll">Lightning Lane: when you scan into the current one (or two hours after booking it), book whichever of these has the soonest window: <b>${D.LL_ORDER.filter(id => state.order.includes(id) && state.statuses[id] !== "done" && state.statuses[id] !== "skipped" && !state.llReturn[id]).map(id => esc(shortTitle(ITEMS[id].title))).join(", ")}</b>. Then type the window on that ride with Return time.</div>` : ""}
-      ${next.length ? `<h2 class="sec">Then</h2><div class="list">${next.map(r => `<div class="rowwrap" onclick="A.findOnMap('${aid(r.id)}')">${rowHtml(r)}</div>`).join("")}</div>` : ""}
-      ${R.dropped.length ? `<h2 class="sec">Dropped to fit the day</h2>${R.dropped.map(id => poolRow(id, "", `<button class="btn sm" onclick="A.pin('${aid(id)}')">Keep it</button>`)).join("")}` : ""}
-      ${R.missed.length ? `<h2 class="sec">No time slot left</h2>${R.missed.map(id => poolRow(id)).join("")}` : ""}
+      ${next.length ? `<div class="sechead"><h2 class="sec">Next</h2><button class="btn quiet sm" onclick="A.tab('day')">All ${R.rows.length}</button></div><div class="list">${next.map(r => `<div class="rowwrap" onclick="A.findOnMap('${aid(r.id)}')">${rowHtml(r)}</div>`).join("")}</div>` : ""}
+      ${R.dropped.length ? `<h2 class="sec">Dropped to fit the day</h2><div class="group">${R.dropped.map(id => poolRow(id, "", `<button class="btn sm" onclick="A.pin('${aid(id)}')">Keep it</button>`)).join("")}</div>` : ""}
+      ${R.missed.length ? `<h2 class="sec">No time slot left</h2><div class="group">${R.missed.map(id => poolRow(id)).join("")}</div>` : ""}
       ${waitCredit(pending.slice(0, 5).some(r => waitInfo(ITEMS[r.id])))}`;
   }
 
@@ -816,31 +842,47 @@
     // Finished stops fold away behind a toggle so the day opens on what is left.
     const done = R.rows.filter(r => r.done).sort((a, b) => a.start - b.start);
     const dayRow = r => `<div class="rowwrap ${local.openRow === r.id ? "open" : ""}" onclick="if(event.target.closest('.dx'))return;A.openRow('${aid(r.id)}')">${rowHtml(r, { current: r.id === curId })}<div class="dx" ${local.openRow === r.id ? "" : "hidden"}>${detail(r)}</div></div>`;
-    return `<p class="hint" style="margin:4px 0 12px">${R.rows.length} stops · out of the park ${exit ? fmt(exit.end - 30) : "n/a"} · home by ${exit ? fmt(exit.end + 60) : "n/a"}. Tap a stop to open it.</p>
+    return `<div class="daysum" aria-label="The day at a glance"><div><span>Stops</span><b>${R.rows.length}</b></div><div><span>Out of the park</span><b>${exit ? fmt(exit.end - 30) : "n/a"}</b></div><div><span>Home by</span><b>${exit ? fmt(exit.end + 60) : "n/a"}</b></div></div>
       ${done.length ? `<button class="donetoggle" onclick="A.toggleDone()" aria-expanded="${local.showDone ? "true" : "false"}"><span>${done.length} done</span><b>${local.showDone ? "Hide" : "Show"}</b></button>${local.showDone ? `<div class="list donelist">${done.map(dayRow).join("")}</div>` : ""}` : ""}
       <div class="list">${pending.map(dayRow).join("")}</div>
-      ${R.dropped.length || R.missed.length ? `<h2 class="sec">Not scheduled</h2>${R.dropped.map(id => poolRow(id, "dropped to fit the day", `<button class="btn sm" onclick="A.pin('${aid(id)}')">Keep it</button>`)).join("")}${R.missed.map(id => poolRow(id, "no time slot left")).join("")}` : ""}
-      ${skipped.length ? `<h2 class="sec">Skipped</h2>${skipped.map(id => poolRow(id, "", `<button class="btn sm" onclick="A.undo('${aid(id)}')">Put back</button>`)).join("")}` : ""}
+      <p class="hint">Tap a stop to open it. Add a stop with the + at the top.</p>
+      ${R.dropped.length || R.missed.length ? `<h2 class="sec">Not scheduled</h2><div class="group">${R.dropped.map(id => poolRow(id, "Dropped to fit the day", `<button class="btn sm" onclick="A.pin('${aid(id)}')">Keep it</button>`)).join("")}${R.missed.map(id => poolRow(id, "No time slot left")).join("")}</div>` : ""}
+      ${skipped.length ? `<h2 class="sec">Skipped</h2><div class="group">${skipped.map(id => poolRow(id, "", `<button class="btn sm" onclick="A.undo('${aid(id)}')">Put back</button>`)).join("")}</div>` : ""}
       ${waitCredit(pending.some(r => waitInfo(ITEMS[r.id])))}`;
   }
 
+  const bdayLabel = v => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ""); return m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""; };
   function renderFamily() {
     const kids = D.KIDS;
     const occ = D.OCC;
-    return `<div class="family">${D.ALL.map(p => { const P = D.PEOPLE[p]; const photo = window.DDK.cleanPhoto(P.photo); return `<div class="person">
-        <button type="button" class="avhit" onclick="A.pickPhoto('${aid(p)}')" aria-label="${photo ? "Change photo of" : "Add a photo of"} ${esc(P.name)}">${avatar(p, 72)}</button>
-        <div class="meta"><h3>${esc(P.name)}</h3><small>${P.role === "kid" ? inches(p) + " in" : "adult"}</small>
+    const person = p => {
+      const P = D.PEOPLE[p]; const photo = window.DDK.cleanPhoto(P.photo); const open = local.famOpen === p;
+      const ageTxt = P.role === "kid" ? `${P.age == null ? "" : (P.age === 0 ? "Under 1 · " : "Age " + P.age + " · ")}${inches(p)} in` : "Adult";
+      const bd = bdayLabel(P.birthday);
+      const today = occ && occ.kind === "birthday" && (occ.ids || []).includes(p);
+      const alg = (P.allergies || []).map(a => `<span class="tag warn">${a === "egg" ? "Egg" : "Dairy"}</span>`).join("");
+      return `<div class="person ${open ? "edit" : ""}">
+        <div class="prow">
+          <button type="button" class="avhit" onclick="A.pickPhoto('${aid(p)}')" aria-label="${photo ? "Change photo of" : "Add a photo of"} ${esc(P.name)}">${avatar(p, 40)}</button>
+          <div class="meta"><h3>${esc(P.name)}</h3><small><span>${esc(ageTxt)}${bd && !today ? " · Birthday " + esc(bd) : ""}</span>${today ? `<span class="tag bd">Birthday today</span>` : ""}${alg}</small></div>
+          <button type="button" class="open" onclick="A.famEdit('${aid(p)}')" aria-expanded="${open ? "true" : "false"}" aria-label="Edit ${esc(P.name)}">${ICON.chev}</button>
+        </div>
+        ${open ? `<div class="pedit">
           <label class="sfield">Birthday <small>Optional</small><input type="date" value="${esc(P.birthday || "")}" onchange="A.birthday('${aid(p)}', this.value)"></label>
-          ${photo ? `<button type="button" class="btn" onclick="A.clearPhoto('${aid(p)}')">Remove photo</button>` : ""}
-        </div></div>`; }).join("")}</div>
-      <p class="hint">Tap a circle to add a photo from your camera or library. A birthday date is optional. The fireworks use the names you chose in setup.</p>
+          <div class="actions"><button type="button" class="btn sm" onclick="A.pickPhoto('${aid(p)}')">${photo ? "Change photo" : "Add a photo"}</button>${photo ? `<button type="button" class="btn sm" onclick="A.clearPhoto('${aid(p)}')">Remove photo</button>` : ""}</div>
+        </div>` : ""}
+      </div>`;
+    };
+    const cell = (k, i) => guessNear(k, i) ? `<td class="near">Measure</td>` : canRide(k, i) ? `<td class="ok"><span class="vh">Yes</span></td>` : `<td class="no"><span class="vh">No</span></td>`;
+    const rides = D.PLAN.concat(D.BONUS).filter(i => i.kind === "ride");
+    return `<div class="family group">${D.ALL.map(person).join("")}</div>
+      <p class="hint">Tap a face to add or change a photo. Tap the arrow to set a birthday. Heights and allergies are in Settings.</p>
       ${photoNote ? `<p class="hint">${esc(photoNote)}</p>` : ""}
+      ${occ ? `<div class="notice spark"><b>${esc(occ.tag)}.</b> Get a free celebration button at City Hall first thing, plan a treat in the afternoon, and tell cast members whenever you can.${occ.label && occ.kind === "other" ? " " + esc(occ.label) + "." : ""}</div>` : ""}
       <h2 class="sec">Who can ride</h2>
-      <table class="rides"><tr><th>Ride</th><th>Min</th>${kids.map(k => `<th>${esc(D.PEOPLE[k].name.slice(0, 7))}</th>`).join("")}</tr>
-      ${D.PLAN.concat(D.BONUS).filter(i => i.kind === "ride").map(i => `<tr><td>${esc(i.title)}</td><td>${i.minInches ? i.minInches + '"' : "any"}</td>${kids.map(k => `<td class="${guessNear(k, i) ? "no" : canRide(k, i) ? "ok" : "no"}">${guessNear(k, i) ? "Measure first" : canRide(k, i) ? "Yes" : "No"}</td>`).join("")}</tr>`).join("")}</table>
-      ${kids.length ? "" : `<p class="hint">Nobody in this group has a height limit.</p>`}
-      <h2 class="sec">Rider Switch</h2><p class="hint">The whole group walks up. One adult waits with anyone who is too short, the others ride, then the waiting adult rides straight away without queueing again. Ask at the ride entrance.</p>
-      ${occ ? `<h2 class="sec">${esc(occ.tag)}</h2><p class="hint">Get a free celebration button at City Hall first thing, plan a treat in the afternoon, and tell cast members whenever you can.${occ.label && occ.kind === "other" ? " " + esc(occ.label) + "." : ""}</p>` : ""}`;
+      ${kids.length ? `<div class="group"><table class="rides"><tr><th>Ride</th>${kids.map(k => `<th>${esc(D.PEOPLE[k].name.slice(0, 7))}</th>`).join("")}</tr>
+      ${rides.map(i => `<tr><td>${esc(i.title)}<small>${i.minInches ? i.minInches + " in minimum" : "Any height"}</small></td>${kids.map(k => cell(k, i)).join("")}</tr>`).join("")}</table></div>` : `<p class="hint">Nobody in this group has a height limit.</p>`}
+      <div class="notice"><b>Rider Switch.</b> The whole group walks up. One adult waits with anyone who is too short, the others ride, then the waiting adult rides straight away without queueing again. Ask at the ride entrance.</div>`;
   }
 
   function renderSettings() {
@@ -848,7 +890,6 @@
     const sel = (k, opts) => `<select onchange="A.pref('${aid(k)}',this.value)">${opts.map(([v, l]) => `<option value="${v}" ${p[k] == v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
     const tog = (k, label, hint) => `<label class="tog"><div><span>${label}</span><small>${hint}</small></div><input type="checkbox" ${p[k] ? "checked" : ""} onchange="A.pref('${aid(k)}',this.checked)"></label>`;
     const dep = []; for (let m = D.T(14, 0); m <= D.T(22, 30); m += 30) dep.push([m, fmt(m)]);
-    const pool = D.BONUS.filter(b => b.kind !== "food" && !state.order.includes(b.id));
     const times = []; for (let m = D.T(7, 0); m <= D.T(21, 0); m += 30) times.push([m, fmt(m)]);
     const hasNap = D.PLAN.some(x => x.id === "nap");
     const hts = []; for (let h = 28; h <= 66; h++) hts.push(h);
@@ -861,36 +902,33 @@
          ${cfgShare ? "" : `<div class="field"><label>Project URL<input id="sbUrl" placeholder="https://abcdxyz.supabase.co" autocapitalize="off" autocorrect="off" spellcheck="false"></label><label>Publishable key<input id="sbKey" placeholder="sb_publishable_..." autocapitalize="off" autocorrect="off" spellcheck="false"></label></div>`}
          <div class="actions"><button class="btn" onclick="A.shareOn()">Turn on sharing</button></div>`;
     return `<h2 class="sec">The day</h2>
-      <div class="pref"><span>Leave the park</span>${sel("departure", dep)}</div>
-      <div class="pref"><span>Lean toward</span>${sel("lean", [["balanced", "Balanced"], ["characters", "More characters"], ["rides", "More rides"], ["rest", "More rest"]])}</div>
-      ${hasNap ? tog("napOn", "Nap or quiet break", "A rest stop in the middle of the day") : ""}
-      ${D.KIDS.length ? `<h2 class="sec">Heights</h2>${heights}<p class="hint">Rides with a height limit use these numbers. Update them after you measure.</p>` : ""}
+      <div class="group setgroup">
+        <div class="pref"><span>Leave the park</span>${sel("departure", dep)}</div>
+        <div class="pref"><span>Lean toward</span>${sel("lean", [["balanced", "Balanced"], ["characters", "More characters"], ["rides", "More rides"], ["rest", "More rest"]])}</div>
+        ${hasNap ? tog("napOn", "Nap or quiet break", "A rest stop in the middle of the day") : ""}
+      </div>
+      ${D.KIDS.length ? `<h2 class="sec">Heights</h2><div class="group setgroup">${heights}</div><p class="hint">Rides with a height limit use these numbers. Update them after you measure.</p>` : ""}
       <h2 class="sec">Allergies</h2>
-      ${D.ALL.map(id => {
+      <div class="group setgroup">${D.ALL.map(id => {
         const have = new Set((D.PEOPLE[id].allergies) || []);
         return `<div class="pref"><span>${esc(D.PEOPLE[id].name)}</span><span class="algrow">
           <label class="alg"><input type="checkbox" ${have.has("egg") ? "checked" : ""} onchange="A.allergy('${aid(id)}','egg',this.checked)"> Egg</label>
           <label class="alg"><input type="checkbox" ${have.has("dairy") ? "checked" : ""} onchange="A.allergy('${aid(id)}','dairy',this.checked)"> Dairy</label>
         </span></div>`;
-      }).join("")}
+      }).join("")}</div>
       <p class="hint">Saved on this phone and shared with the group. Confirm every order with the cast member at the counter. This is not an official allergen list.</p>
       <h2 class="sec">Live wait times</h2>
-      <label class="tog"><div><span>Show live wait times</span><small>On the day of your visit, shows how long each line is right now.</small></div><input type="checkbox" id="liveWaits" ${liveOn() ? "checked" : ""} onchange="A.liveWaits(this.checked)"></label>
+      <div class="group setgroup"><label class="tog"><div><span>Show live wait times</span><small>On the day of your visit, shows how long each line is right now.</small></div><input type="checkbox" id="liveWaits" ${liveOn() ? "checked" : ""} onchange="A.liveWaits(this.checked)"></label></div>
       <p class="hint credit"><a href="https://themeparks.wiki" target="_blank" rel="noopener">Powered by ThemeParks.wiki</a></p>
-      <h2 class="sec">Add a stop</h2>
-      ${pool.map(b => `<div class="pool"><span>${esc(b.title)}<small>${HOPPING ? esc(parkShort(b.id)) + " · " : ""}${b.minInches ? b.minInches + '" · ' : ""}${b.dur} min</small></span><button class="btn sm" onclick="A.add('${aid(b.id)}')" ${noOneTall(b) ? "disabled title='nobody is tall enough'" : ""}>Add</button></div>`).join("") || emptyState("stops-empty", "Everything is in the plan.")}
       <h2 class="sec">Share with your group</h2>
-      ${share}
+      <div class="group setgroup">${share}</div>
       ${local.shareMsg ? `<p class="hint">${esc(local.shareMsg)}</p>` : ""}
       ${FB_ON ? `<h2 class="sec">Feedback</h2>
-      <div class="actions"><button class="btn" onclick="A.fbOpen()">Send feedback</button></div>
-      <p class="hint">Something wrong, or an idea? It goes to the person who made the planner.</p>` : ""}
+      <div class="group setgroup"><p class="hint">Something wrong, or an idea? It goes to the person who made the planner.</p><div class="actions"><button class="btn" onclick="A.fbOpen()">Send feedback</button></div></div>` : ""}
       <h2 class="sec">Setup</h2>
-      <div class="actions"><button class="btn" onclick="A.redoSetup()">Redo setup</button><button class="btn" onclick="A.reset()">Reset the day</button></div>
-      <p class="hint">Redo setup asks the questions again and rebuilds the plan. Reset the day keeps the plan and clears every Done and Skip.</p>
+      <div class="group setgroup"><p class="hint">Redo setup asks the questions again and rebuilds the plan. Reset the day keeps the plan and clears every Done and Skip.</p><div class="actions"><button class="btn" onclick="A.redoSetup()">Redo setup</button><button class="btn danger" onclick="A.reset()">Reset the day</button></div></div>
       <h2 class="sec">Testing</h2>
-      <div class="pref"><span>Pretend it is</span><select onchange="A.setNow(this.value===''?null:+this.value)"><option value="">real time</option>${times.map(([v, l]) => `<option value="${v}" ${local.nowOverride == v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-      <p class="hint">Pretend time only changes this phone.</p>
+      <div class="group setgroup"><div class="pref"><span>Pretend it is<small class="sm">Only changes this phone</small></span><select onchange="A.setNow(this.value===''?null:+this.value)"><option value="">real time</option>${times.map(([v, l]) => `<option value="${v}" ${local.nowOverride == v ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>
       <p class="hint">Heights, hours and Lightning Lane rules were checked on disneyland.com (${(D.PARKS || ["disneyland"]).map(k => k === "dca" ? "California Adventure in November 2026" : "Disneyland Park in October 2026").join(", ")}) and change often. Showtimes and character times are only in the Disneyland app, so check there in the morning. This is a fan-made planner and is not affiliated with Disney.</p>`;
   }
 
@@ -908,6 +946,8 @@
     const sug = [];
     if (meal) sug.push(`<div class="sug"><b>${esc(mode === "meal" ? "Around lunch" : "A kid meal")}</b><span>${esc(meal.it.name)} at ${esc(meal.f.place)}${meal.w < 99 ? " · " + meal.w + " min" : ""}</span></div>`);
     if (coffee && (!meal || coffee.it.name !== meal.it.name)) sug.push(`<div class="sug"><b>${esc(mode === "coffee" ? (who ? "Coffee for " + who : "Coffee time") : "A coffee")}</b><span>${esc(coffee.it.name)} at ${esc(coffee.f.place)}${coffee.w < 99 ? " · " + coffee.w + " min" : ""}</span></div>`);
+    const ALG = { contains: ["Has", "contains"], likely: ["likely", "likely"], free: ["free, official", "free"], unknown: ["not stated", "unknown"] };
+    const algTags = it => ["egg", "dairy"].map(a => { const v = ALG[it[a]] ? it[a] : "unknown"; const w = a === "egg" ? "Egg" : "Dairy"; const txt = v === "contains" ? "Has " + w.toLowerCase() : w + " " + ALG[v][0]; return `<span class="tag ${ALG[v][1]}">${txt}</span>`; }).join("");
     const cards = scoped.map(f => {
       const w = walkMin(land, f.land);
       if (kind === "near" && !(w != null && w <= 8)) return "";
@@ -924,7 +964,7 @@
       if (!items.length) return "";
       const landName = D.LANDS[f.land] ? D.LANDS[f.land].name : "";
       const parkName = D.PARK_INFO && D.PARK_INFO[f.park] ? D.PARK_INFO[f.park].short : "";
-      const mapBtn = D.GEO[f.id] ? `<button class="btn" onclick="A.findOnMap('${aid(f.id)}')">Map</button>` : `<button class="btn" disabled>Not on today's map</button>`;
+      const mapBtn = D.GEO[f.id] ? `<button class="btn sm icon" onclick="A.findOnMap('${aid(f.id)}')" aria-label="Show ${esc(f.place)} on the map" title="Map">${ICON.pin}</button>` : "";
       const saved = !!(state.saved && state.saved[f.id]);
       const mealBtn = (meal) => {
         const item = ITEMS[meal]; if (!item) return "";
@@ -932,16 +972,17 @@
         if (f.park !== park) return "";
         const on = state.mealPick && state.mealPick[meal] === f.id;
         const label = on ? (meal === "lunch" ? "Using this for lunch" : "Using this for dinner") : (meal === "lunch" ? "Use for lunch" : "Use for dinner");
-        return `<button class="btn ${on ? "on" : ""}" onclick="A.useFor('${meal}','${aid(f.id)}')">${label}</button>`;
+        return `<button class="btn sm ${on ? "on" : ""}" aria-pressed="${on ? "true" : "false"}" onclick="A.useFor('${meal}','${aid(f.id)}')">${label}</button>`;
       };
+      const kindImgFor = { kind: (f.kinds || []).includes("coffee") && !(f.kinds || []).includes("food") ? "coffee" : "meal" };
       return `<article class="eatcard">
-        <h3>${esc(f.place)}</h3>
-        <p class="sub">${esc(parkName)}${landName ? " · " + esc(landName) : ""}${w != null ? " · " + w + " min from here" : ""}${f.rain ? " · a rain spot in the notes" : ""}</p>
-        <ul>${items.map(it => `<li><b>${esc(it.name)}</b> <span>${esc(it.price || "Price not shown in the post")}</span>${it.desc ? `<small>${esc(it.desc)}</small>` : ""}<small>${esc(window.DDK.allergenLine(it))}</small></li>`).join("")}</ul>
+        <div class="ehd"><span class="thumb art" style="--c:${D.LANDS[f.land] ? D.LANDS[f.land].color : "#4a5568"}">${svgImg("assets/kinds/" + kindImgFor.kind + ".svg", 22, "kico")}</span>
+          <div><h3>${esc(f.place)}</h3><p class="sub"><span>${esc(parkName)}${landName ? " · " + esc(landName) : ""}${w != null ? " · " + w + " min from here" : ""}${f.rain ? " · a rain spot in the notes" : ""}</span></p></div>
+          <button class="btn sm icon ${saved ? "on" : ""}" aria-pressed="${saved ? "true" : "false"}" aria-label="${saved ? "Saved" : "Save"} ${esc(f.place)}" title="${saved ? "Saved" : "Save"}" onclick="A.save('${aid(f.id)}')">${saved ? ICON.heartOn : ICON.heart}</button></div>
+        <ul>${items.map(it => `<li><b>${esc(it.name)}</b><span class="price ${it.price ? "" : "none"}" ${it.price ? "" : `title="Price not shown in the post"`}>${esc(it.price || "No price shown")}</span>${it.desc ? `<small>${esc(it.desc)}</small>` : ""}<span class="alls" aria-hidden="true">${algTags(it)}</span><span class="vh">${esc(window.DDK.allergenLine(it))}</span></li>`).join("")}</ul>
         ${f.note ? `<p class="note">${esc(f.note)}</p>` : ""}
-        <p class="note">${esc(window.DDK.FOOD_CONFIRM)}</p>
-        <p class="hint">From ${esc(f.source || "the notes")}.</p>
-        <div class="actions"><button class="btn ${saved ? "on" : ""}" aria-pressed="${saved ? "true" : "false"}" onclick="A.save('${aid(f.id)}')">${badgeImg(saved ? "heart-fill" : "heart", 16)}${saved ? "Saved" : "Save"}</button>${mapBtn}${mealBtn("lunch")}${mealBtn("dinner")}${f.link ? `<a class="btn" href="${esc(f.link)}" target="_blank" rel="noopener">Disney page</a>` : ""}</div>
+        <p class="src">From ${esc(f.source || "the notes")}.</p>
+        <div class="actions">${mealBtn("lunch")}${mealBtn("dinner")}${mapBtn}${f.link ? `<a class="btn quiet sm" href="${esc(f.link)}" target="_blank" rel="noopener">Disney page</a>` : ""}</div>
       </article>`;
     }).join("");
     const kinds = [
@@ -949,13 +990,13 @@
       ["kids", "Kids", "assets/food/kids.svg"],
       ["coffee", "Coffee", "assets/kinds/coffee.svg"],
       ["snack", "Snacks", "assets/food/snack.svg"],
-      ["safe", "Allergens", "assets/food/allergen.svg"],
+      ["safe", "Allergen-safe", "assets/food/allergen.svg"],
       ["near", "Near", "assets/food/near.svg"],
       ["rain", "Rain", "assets/food/rain.svg"],
     ];
-    const kchip = ([val, label, src]) => `<button class="chip ${kind === val ? "on" : ""}" aria-pressed="${kind === val ? "true" : "false"}" aria-label="${val === "safe" ? "Ask about egg and dairy" : esc(label)}" onclick="A.eatSet('kind','${val}')">${src ? svgImg(src, 16, "fico") : ""}<span>${esc(label)}</span></button>`;
+    const kchip = ([val, label, src]) => `<button class="chip ${kind === val ? "on" : ""}" aria-pressed="${kind === val ? "true" : "false"}" aria-label="${val === "safe" ? "Ask about egg and dairy" : esc(label)}" onclick="A.eatSet('kind','${val}')"><span class="pill">${src ? svgImg(src, 15, "fico") : ""}<span>${esc(label)}</span></span></button>`;
     const parkLabel = parkF === "dca" ? "California Adventure" : parkF === "disneyland" ? "Disneyland" : parkF === "all" ? "All parks" : "";
-    const fopt = (on, label, val) => `<button class="chip ${on ? "on" : ""}" aria-pressed="${on ? "true" : "false"}" onclick="A.eatSet('park','${val}')">${esc(label)}</button>`;
+    const fopt = (on, label, val) => `<button class="chip ${on ? "on" : ""}" aria-pressed="${on ? "true" : "false"}" onclick="A.eatSet('park','${val}')"><span class="pill">${esc(label)}</span></button>`;
     const sheet = eatSheet ? `<div class="eatsheet" role="dialog" aria-label="Food filters">
       <button class="ebg" onclick="A.eatFilters(false)" aria-label="Close filters"></button>
       <div class="esheet">
@@ -966,20 +1007,21 @@
         <p class="hint">${esc(dateLabel())}. This plan is one day.</p>
       </div>
     </div>` : "";
+    const shown = cards.split("<article").length - 1;
     return `<div class="eat">
-      <p class="hint">Prices and names are copied from the posts. Menus change. ${esc(window.DDK.FOOD_CONFIRM)}</p>
-      ${sug.length ? `<h2 class="sec">Suggested</h2>${sug.join("")}` : ""}
-      <div class="eatbar">
-        <div class="chips kindrow" role="group" aria-label="Kind">${kinds.map(kchip).join("")}</div>
-        <button class="filterbtn ${parkLabel ? "on" : ""}" aria-expanded="${eatSheet ? "true" : "false"}" aria-haspopup="dialog" onclick="A.eatFilters(true)">Filters${parkLabel ? " · " + esc(parkLabel) : ""}</button>
-      </div>
-      <h2 class="sec">Places</h2>
+      <p class="info">Prices and names are copied from the posts. Menus change. ${esc(window.DDK.FOOD_CONFIRM)}</p>
+      ${sug.length ? `<h2 class="sec">Suggested</h2><div class="sugs">${sug.join("")}</div>` : ""}
+      <div class="sechead"><h2 class="sec">Places${shown ? " · " + shown : ""}</h2><button class="filterbtn ${parkLabel ? "on" : ""}" aria-expanded="${eatSheet ? "true" : "false"}" aria-haspopup="dialog" onclick="A.eatFilters(true)">${ICON.filter}Filters${parkLabel ? `<i>1</i><span class="vh">: ${esc(parkLabel)}</span>` : ""}</button></div>
+      <div class="chips kindrow" role="group" aria-label="Kind">${kinds.map(kchip).join("")}</div>
       ${cards || emptyState("eat-empty", "Nothing on this list matches those filters.")}
       ${sheet}
     </div>`;
   }
 
-  function renderSync() { const el = $("#sync"); if (el) el.textContent = local.syncStatus; }
+  function renderSync() {
+    const el = $("#sync"); if (el) el.textContent = local.syncStatus;
+    const pill = $("#clockpill"); if (pill) { pill.dataset.sync = local.syncStatus; pill.title = local.syncStatus === "this phone" ? "Saved on this phone" : "Sharing: " + local.syncStatus; }
+  }
 
   /* ---------- map ---------- */
   let map = null, pinLayer, routeLayer, labelLayer, meLayer, famLayer, pins = {}, locOn = false, locFirst = false, locFly = false, focusId = null, heading = null, shown = null, compassOn = false, compassListening = false, compassMsg = "", mapMsg = "", myPos = null, lastPosPush = 0, famPos = {};
@@ -1165,8 +1207,8 @@
   function sheetRow(R, row, item, curId) {
     const land = D.LANDS[item.land];
     return `<div class="sh"><button class="x" onclick="A.mapSel(null)" aria-label="Close">×</button>
-      ${artTile(item, "thumb")}
-      <div><p class="when">${row.done ? "Done" : row.id === curId ? "Now" : fmt(row.start)}${row.walk ? ` · ${row.walk} min walk` : ""}</p><h3>${esc(item.title)}</h3><p class="sub">${kindTag(item)}<span>${esc(placeName(item))} · ${row.dur} min</span>${tags(row, item)}</p></div></div>
+      ${artTile(item, "thumb", 24)}
+      <div><p class="when">${row.done ? "Done" : row.id === curId ? "Now" : fmt(row.start)}${row.walk ? ` · ${row.walk} min walk` : ""}</p><h3>${esc(item.title)}</h3><p class="sub"><span>${kindText(item)}${esc(placeName(item))} · ${row.dur} min</span>${tags(row, item)}</p></div></div>
       ${waitNote(row, item)}${waitCredit(waitChip(row, item))}
       <p class="note">${esc(item.note || "")}</p>
       ${whoChips(item, !row.done)}
@@ -1180,7 +1222,7 @@
     const opts = same.map(opt).join("") + (other.length ? `<optgroup label="In ${esc(parkShort(other[0].id))}">${other.map(opt).join("")}</optgroup>` : "");
     return `<div class="sh"><button class="x" onclick="A.mapSel(null)" aria-label="Close">×</button>
       ${artTile(item, "thumb")}
-      <div><p class="when">Not in the plan</p><h3>${esc(item.title)}</h3><p class="sub">${kindTag(item)}<span>${esc(land.name)} · ${item.dur} min</span>${waitChip(null, item)}${item.minInches ? `<span class="tag">${item.minInches}"+</span>` : ""}</p></div></div>
+      <div><p class="when">Not in the plan</p><h3>${esc(item.title)}</h3><p class="sub"><span>${kindText(item)}${esc(land.name)} · ${item.dur} min</span>${waitChip(null, item)}${item.minInches ? `<span class="tag">${item.minInches}"+</span>` : ""}</p></div></div>
       ${waitCredit(waitChip(null, item))}
       <p class="note">${esc(item.note || "")}${gated ? " Nobody in the group is tall enough for this one." : ""}</p>
       <div class="actions"><button class="btn primary" onclick="A.add('${aid(item.id)}')" ${gated ? "disabled" : ""}>Add to the day</button>
@@ -1258,7 +1300,13 @@
     if (isMap) renderMap(R);
     else if (local.tab === "map") $("#view").innerHTML = `<div class="notice">The map could not load. Check your connection and refresh the page. Your plan still works on the other tabs.</div>`;
     else $("#view").innerHTML = (views[local.tab] || renderNow)(R);
-    document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === local.tab));
+    document.querySelectorAll(".tabs button").forEach(b => { const on = b.dataset.tab === local.tab; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+    const TITLES = { day: "The plan", eat: "Eat", family: "Family", settings: "Settings" };
+    const title = TITLES[local.tab] || (D.GROUP ? D.GROUP + " day" : "Your day");
+    const h = $("#heading"); if (h && h.dataset.t !== title) { h.dataset.t = title; h.innerHTML = esc(title) + '<span class="dot">.</span>'; }
+    const add = $("#addbtn"); if (add) add.hidden = local.tab !== "day";
+    const sb = $("#setbtn"); if (sb) { const on = local.tab === "settings"; sb.classList.toggle("on", on); sb.setAttribute("aria-pressed", on ? "true" : "false"); sb.setAttribute("aria-label", on ? "Close settings" : "Settings"); }
+    if (modal && modal.add) renderModal();
     renderSync();
   }
 
