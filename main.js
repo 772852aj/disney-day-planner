@@ -1,9 +1,6 @@
 /*
-  Start-up. Decides what to show when the page opens:
-    1. Nothing saved yet, or the address ends in ?setup  ->  the setup questions.
-    2. A join link (#join=...) from someone in the group  ->  load their plan, then open it.
-    3. Otherwise  ->  build today's plan from the saved answers and open the app.
-  Everything is kept in this browser's local storage under the keys dd-profile, dd-state, dd-local, dd-sync.
+  In Safari the invite stays in the address, because Add to Home Screen saves that address
+  and the Home Screen app starts with empty storage.
 */
 (function () {
   const K = window.DDK, CFG = window.DD_CONFIG || {};
@@ -30,36 +27,144 @@
     document.getElementById("fresh").onclick = () => { location.href = location.pathname + "?setup"; };
   }
 
-  /* A join link carries the group's id (and the project address, if it is not in config.js). The trip details come from the group's saved plan. */
-  async function handleJoin() {
-    const m = /#join=([^&]+)/.exec(location.hash); if (!m) return true;
-    let o; try { o = JSON.parse(atob(decodeURIComponent(m[1]))); } catch (e) { o = null; }
-    if (!o || typeof o !== "object" || Array.isArray(o)) o = null;
+  function standalone() {
+    return navigator.standalone === true || !!(window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+  }
+
+  function readToken() {
+    const q = new URLSearchParams(location.search).get("join");
+    if (q) return q;
+    const m = /#join=([^&]+)/.exec(location.hash);
+    if (!m) return "";
+    try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+  }
+
+  function decodePayload(raw) {
+    const tries = [raw];
+    try { tries.push(decodeURIComponent(raw)); } catch (e) { }
+    for (let i = 0; i < tries.length; i++) {
+      try {
+        const o = JSON.parse(atob(tries[i]));
+        if (o && typeof o === "object" && !Array.isArray(o)) return o;
+      } catch (e) { }
+    }
+    return null;
+  }
+
+  function textOr(obj, field, fallback) {
+    if (obj && Object.prototype.hasOwnProperty.call(obj, field) && typeof obj[field] !== "string") return "";
+    const v = obj && typeof obj[field] === "string" ? obj[field].trim() : "";
+    return v || String(fallback || "").trim();
+  }
+
+  function ticketFrom(obj) {
     const c = CFG.sharing || {};
-    const str = v => (typeof v === "string" ? v : "");
-    const url = (str(o && o.u) || str(c.url)).trim().replace(/\/+$/, ""), key = (str(o && o.k) || str(c.key)).trim(), slug = str(o && o.s);
-    history.replaceState(null, "", location.pathname + location.search);
-    if (!o || !SLUG_OK.test(slug) || !url || key.length < 20 || key.length > 500) { showNote("That link looks incomplete", "Ask whoever sent it to copy the invite link again from Settings.", false); return false; }
-    if (!HOST_OK.test(url)) { showNote("That link points somewhere unexpected", "Invite links only work with a Supabase project address that ends in .supabase.co. Ask whoever sent it to copy the invite link again from Settings.", false); return false; }
-    // Opening a link must never silently wipe a plan already on this phone.
+    return {
+      url: textOr(obj, "u", c.url).replace(/\/+$/, ""),
+      key: textOr(obj, "k", c.key),
+      slug: obj && typeof obj.s === "string" ? obj.s : "",
+    };
+  }
+
+  function ticketError(t) {
+    if (!t || !SLUG_OK.test(t.slug) || !t.url || t.key.length < 20 || t.key.length > 500) return "incomplete";
+    if (!HOST_OK.test(t.url)) return "host";
+    return "";
+  }
+
+  function canonicalToken(t) {
+    const c = CFG.sharing || {};
+    const o = { s: t.slug };
+    if (t.url !== String(c.url || "").trim().replace(/\/+$/, "")) o.u = t.url;
+    if (t.key !== String(c.key || "").trim()) o.k = t.key;
+    return btoa(JSON.stringify(o));
+  }
+
+  function keepTicket(token) {
+    const next = location.pathname + "?join=" + encodeURIComponent(token);
+    if (location.pathname + location.search + location.hash !== next) history.replaceState(null, "", next);
+  }
+
+  function dropTicket() {
+    if (location.search || location.hash) history.replaceState(null, "", location.pathname);
+  }
+
+  function markGuide() {
+    if (standalone()) return;
+    try { sessionStorage.setItem("dd-a2hs", "1"); } catch (e) { }
+  }
+
+  function noteFor(err) {
+    if (err === "host") showNote("That link points somewhere unexpected", "Invite links only work with a Supabase project address that ends in .supabase.co. Ask whoever sent it to copy the invite link again from Settings.", false);
+    else showNote("That link looks incomplete", "Ask whoever sent it to copy the invite link again from Settings.", false);
+  }
+
+  function parseJoinText(text) {
+    const raw = String(text || "").trim();
+    if (!raw) return { error: "Paste the invite link or the group code." };
+    let obj = null;
+    const q = /[?&]join=([^&#]+)/.exec(raw);
+    const h = /[#&]join=([^&]+)/.exec(raw);
+    if (q) obj = decodePayload(q[1]);
+    else if (h) obj = decodePayload(h[1]);
+    else if (SLUG_OK.test(raw)) obj = { s: raw };
+    else obj = decodePayload(raw);
+    const t = ticketFrom(obj);
+    const err = ticketError(t);
+    if (err === "host") return { error: "That link points somewhere unexpected. Invite links only work with a Supabase project address that ends in .supabase.co." };
+    if (err) return { error: "That link looks incomplete. Ask whoever sent it to copy the invite link again from Settings." };
+    return { ticket: t };
+  }
+
+  function goJoin(text) {
+    const p = parseJoinText(text);
+    if (p.error) return p;
+    location.assign(location.pathname + "?join=" + encodeURIComponent(canonicalToken(p.ticket)));
+    return { ok: true };
+  }
+
+  async function handleJoin() {
+    const token = readToken();
+    if (!token) return true;
+    const t = ticketFrom(decodePayload(token));
+    const err = ticketError(t);
+    if (err) { dropTicket(); noteFor(err); return false; }
     let mine = {}; try { mine = JSON.parse(get("dd-sync") || "{}") || {}; } catch (e) { }
-    if (get("dd-profile") && mine.slug !== slug && !confirm("This link will replace the plan saved on this phone with your group's plan. Replace it?")) return true;
+    if (get("dd-profile") && mine.slug !== t.slug && !confirm("This link will replace the plan saved on this phone with your group's plan. Replace it?")) { dropTicket(); return true; }
+    // The icon opens this same address every time.
+    if (readProfile() && mine.slug === t.slug) {
+      if (!standalone()) { keepTicket(canonicalToken(t)); markGuide(); }
+      return true;
+    }
     try {
-      const r = await fetch(`${url}/rest/v1/disney_plan?slug=eq.${encodeURIComponent(slug)}&select=state,updated_at`, { headers: { apikey: key, Authorization: `Bearer ${key}`, "x-group": slug } });
+      const r = await fetch(`${t.url}/rest/v1/disney_plan?slug=eq.${encodeURIComponent(t.slug)}&select=state,updated_at`, { headers: { apikey: t.key, Authorization: `Bearer ${t.key}`, "x-group": t.slug } });
       if (!r.ok) throw new Error(r.status);
       const rows = await r.json();
-      if (!Array.isArray(rows) || !rows.length || !rows[0].state || !rows[0].state.profile) { showNote("That group has no plan yet", "Ask whoever sent the link to open the app once so their plan saves, then try again.", true); return false; }
+      if (!Array.isArray(rows) || !rows.length || !rows[0].state || !rows[0].state.profile) {
+        if (!standalone()) keepTicket(canonicalToken(t));
+        showNote("That group has no plan yet", "Ask whoever sent the link to open the app once so their plan saves, then try again.", true);
+        return false;
+      }
       const prof = rows[0].state.profile;
-      try { K.checkProfile(prof); if (prof.v !== 1) throw new Error("version"); } catch (e) { showNote("That group's plan could not be read", "Ask whoever sent the link to open the app once and send the link again.", false); return false; }
+      try { K.checkProfile(prof); if (prof.v !== 1) throw new Error("version"); } catch (e) {
+        dropTicket();
+        showNote("That group's plan could not be read", "Ask whoever sent the link to open the app once and send the link again.", false);
+        return false;
+      }
       del("dd-acked");
-      set("dd-sync", JSON.stringify({ url, key, slug }));
+      set("dd-sync", JSON.stringify({ url: t.url, key: t.key, slug: t.slug }));
       set("dd-profile", JSON.stringify(prof));
       set("dd-state", JSON.stringify({ ...rows[0].state, updatedAt: rows[0].updated_at }));
+      if (!standalone()) { keepTicket(canonicalToken(t)); markGuide(); }
       return true;
     } catch (e) {
-      showNote("Could not reach the group's plan", "Check your connection and try again. The plan is stored in your group's own project, not on this phone.", true); return false;
+      if (!standalone()) keepTicket(canonicalToken(t));
+      showNote("Could not reach the group's plan", "Check your connection and try again. The plan is stored in your group's own project, not on this phone.", true);
+      return false;
     }
   }
+
+  window.DDJoin = { parse: parseJoinText, go: goJoin, standalone: standalone };
 
   function startSetup(initial) {
     window.DDSetup.run({

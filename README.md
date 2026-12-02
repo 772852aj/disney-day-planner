@@ -68,7 +68,11 @@ This lets everyone in your group see the same plan, mark rides done, and see eac
 4. In the app, open **Settings** and paste both into the sharing box, then tap **Turn on sharing**.
 5. Tap **Copy invite link** and text it to your group. Opening the link loads your plan on their phone. They pick which person they are, and can then share their location.
 
-You can also put the URL and key in `config.js` so every copy of the app starts with sharing ready.
+On an iPhone, open that link in Safari and leave the page open. Tap the Share button, then Add to Home Screen, and open the new icon. The icon does not see what Safari saved. It joins the plan only when the invite is still in the address bar, which is why the page asks you to add it before you close Safari.
+
+If the icon opens the setup questions, stay on step 1 and tap **Join my family's plan**. Paste the invite link or the group code. That joins the existing plan. **Turn on sharing** starts a new group, so use it on the first phone only. The same paste box is in Settings.
+
+You can also put the URL and key in `config.js` so every copy of the app starts with sharing ready. When those are set, Settings hides the project URL and the publishable key. **Turn on sharing** uses the file.
 
 Be aware of how this is protected. Each group gets a long random code, and the app sends that code with every request. The database only answers a request that carries the matching code, so the key alone cannot list other groups' plans. Anyone who has your invite link can read and edit your plan and see your group's locations. Do not post the link publicly. Delete the project when the trip is over.
 

@@ -458,10 +458,16 @@
       location.reload();
     },
     shareOff() { if (!confirm("Turn sharing off on this phone? The plan stays here, and other phones keep what they have.")) return; try { localStorage.removeItem("dd-sync"); localStorage.removeItem(ACK_KEY); } catch (e) { } location.reload(); },
+    joinPlan() {
+      const el = $("#joinPaste");
+      const res = window.DDJoin ? window.DDJoin.go(el ? el.value : "") : { error: "Refresh the page, then try the invite again." };
+      if (res && res.error) { local.shareMsg = res.error; persistLocal(); render(); }
+    },
+    dismissHome() { try { sessionStorage.setItem("dd-a2hs-hide", "1"); } catch (e) { } render(); },
     inviteLink() {
       const o = {}; let own = {}; try { own = JSON.parse(localStorage.getItem("dd-sync") || "{}"); } catch (e) { }
       const c = CFG.sharing || {}; o.s = SB.slug; if (own.url && own.url !== c.url) o.u = own.url; if (own.key && own.key !== c.key) o.k = own.key;
-      return location.origin + location.pathname + "#join=" + btoa(JSON.stringify(o));
+      return location.origin + location.pathname + "?join=" + encodeURIComponent(btoa(JSON.stringify(o)));
     },
     copyInvite() { const l = A.inviteLink(); const done = () => { local.shareMsg = "Link copied. Text it to the group."; persistLocal(); render(); }; (navigator.clipboard ? navigator.clipboard.writeText(l).then(done, () => prompt("Copy this link", l)) : prompt("Copy this link", l)); },
     liveWaits(on) { local.liveWaits = !!on; persistLocal(); W.refresh(); render(); },
@@ -898,7 +904,10 @@
     const share = SYNC_ON
       ? `<p class="hint">Sharing is on. Everyone who opens the invite link sees the same plan, and adults can share their spot on the Map tab. Status: <b>${esc(local.syncStatus)}</b>.</p>
          <div class="actions"><button class="btn primary" onclick="A.copyInvite()">Copy invite link</button><button class="btn" onclick="A.shareOff()">Turn sharing off</button></div>`
-      : `<p class="hint">Optional. Keeps everyone's phone on one live plan and shows family locations on the map. It uses your own free Supabase project, and the README walks through the setup in about five minutes.</p>
+      : `<p class="hint">Someone already sent you a link? Paste it here. This joins their plan. It does not start a new one.</p>
+         <div class="field"><label>Invite link or group code<input id="joinPaste" placeholder="Paste the link or the group code" autocapitalize="off" autocorrect="off" spellcheck="false"></label></div>
+         <div class="actions"><button class="btn primary" type="button" id="joinGo" onclick="A.joinPlan()">Join my family's plan</button></div>
+         <p class="hint">${cfgShare ? "Or start a new group on this phone. The project in config.js is used, and you send the invite." : "Or start a new group. Paste the project URL and the publishable key from your Supabase project. The README walks through it in about five minutes."}</p>
          ${cfgShare ? "" : `<div class="field"><label>Project URL<input id="sbUrl" placeholder="https://abcdxyz.supabase.co" autocapitalize="off" autocorrect="off" spellcheck="false"></label><label>Publishable key<input id="sbKey" placeholder="sb_publishable_..." autocapitalize="off" autocorrect="off" spellcheck="false"></label></div>`}
          <div class="actions"><button class="btn" onclick="A.shareOn()">Turn on sharing</button></div>`;
     return `<h2 class="sec">The day</h2>
@@ -1288,6 +1297,13 @@
       : row ? sheetRow(R, row, ITEMS[sel], curId) : sheetGhost(R, ITEMS[sel]);
   }
 
+  function homeGuide() {
+    let show = false;
+    try { show = sessionStorage.getItem("dd-a2hs") === "1" && sessionStorage.getItem("dd-a2hs-hide") !== "1"; } catch (e) { }
+    if (!show || (window.DDJoin && window.DDJoin.standalone())) return "";
+    return `<div class="notice" id="a2hs"><b>Add to Home Screen now.</b> Tap the Share button, then Add to Home Screen, and open the new icon. Do that from this page before you close Safari. The icon then opens this family's plan.<button type="button" onclick="A.dismissHome()">Got it</button></div>`;
+  }
+
   function render() {
     const R = compute();
     const nowM = now();
@@ -1298,8 +1314,8 @@
     document.body.classList.toggle("maptab", isMap);
     $("#mapwrap").hidden = !isMap;
     if (isMap) renderMap(R);
-    else if (local.tab === "map") $("#view").innerHTML = `<div class="notice">The map could not load. Check your connection and refresh the page. Your plan still works on the other tabs.</div>`;
-    else $("#view").innerHTML = (views[local.tab] || renderNow)(R);
+    else if (local.tab === "map") $("#view").innerHTML = homeGuide() + `<div class="notice">The map could not load. Check your connection and refresh the page. Your plan still works on the other tabs.</div>`;
+    else $("#view").innerHTML = homeGuide() + (views[local.tab] || renderNow)(R);
     document.querySelectorAll(".tabs button").forEach(b => { const on = b.dataset.tab === local.tab; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
     const TITLES = { day: "The plan", eat: "Eat", family: "Family", settings: "Settings" };
     const title = TITLES[local.tab] || (D.GROUP ? D.GROUP + " day" : "Your day");

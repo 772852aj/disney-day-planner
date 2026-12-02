@@ -19,7 +19,7 @@
     Never put a secret or service key in this file.
 */
 window.DD_CONFIG = {
-  sharing: { url: "", key: "" },
+  sharing: { url: "https://dxaqcbdkucnljgggrazm.supabase.co", key: "sb_publishable_kn6A98PTF3KO627dGbc3aA_eulLX-sF" },
   disneyMapTiles: true,
   parkMapUrl: "",
   feedback: { url: "", key: "" },
