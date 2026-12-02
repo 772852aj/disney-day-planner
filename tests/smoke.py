@@ -208,6 +208,32 @@ def main():
         }""")
         check("Eat tab lists a Disneyland counter and tells you to confirm at the counter", eat["listed"] and eat["suggested"], str(eat))
         check("Eat controls and the tab bar are at least 44px and six tabs fit", eat["h"] >= 44 and eat["w"] >= 44 and eat["th"] >= 44 and eat["n"] == 6 and not eat["overflow"], str(eat))
+        manifest = json.loads((ROOT / "manifest.webmanifest").read_text())
+        mask = [i for i in manifest.get("icons", []) if i.get("purpose") == "maskable"]
+        check("Manifest lists one maskable 512 icon", len(mask) == 1 and mask[0].get("src") == "icons/icon-512-maskable.png" and mask[0].get("sizes") == "512x512", str(manifest.get("icons")))
+        html = (ROOT / "index.html").read_text()
+        startup = [
+            "(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)",
+            "(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3)",
+            "(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)",
+            "(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3)",
+        ]
+        check("Apple title and four startup images are linked",
+              'name="apple-mobile-web-app-title"' in html and html.count('rel="apple-touch-startup-image"') == 4 and all(q in html for q in startup)
+              and "splash/splash-1290x2796.png" in html and "splash/splash-1179x2556.png" in html
+              and "splash/splash-1170x2532.png" in html and "splash/splash-1284x2778.png" in html)
+        tab_icons = page.evaluate("""() => [...document.querySelectorAll('.tabs button')].every(b => {
+          const idle = b.querySelector('img.tabidle');
+          const on = b.querySelector('img.tabon');
+          return !!(idle && on && (idle.getAttribute('src') || '').includes('assets/tabs/') && (on.getAttribute('src') || '').includes('-fill.svg'));
+        })""")
+        check("Each tab has an outline icon and a filled icon", tab_icons)
+        src = (ROOT / "app.js").read_text() + (ROOT / "index.html").read_text()
+        check("The map has no heading button", "Show which way I'm facing" not in src and page.locator(".dirbtn").count() == 0)
+        page.evaluate("A.tab('map')")
+        page.wait_for_timeout(400)
+        check("The open map still has no heading button", page.get_by_role("button", name="Show which way I'm facing").count() == 0)
+        page.evaluate("A.tab('eat')")
         page.evaluate("A.eatSet('park','dca')")
         page.wait_for_timeout(150)
         dca_food = page.evaluate("() => document.querySelector('#view').innerText")
@@ -216,7 +242,14 @@ def main():
         page.wait_for_timeout(150)
         dl_food = page.evaluate("() => document.querySelector('#view').innerText")
         check("Disneyland filter shows Plaza Inn on any weekday", "Plaza Inn" in dl_food and "Pym Test Kitchen" not in dl_food, dl_food[:180])
-        page.evaluate("A.setNow(600); A.tab('now')")
+        page.evaluate("A.eatSet('park','dca'); A.eatSet('kind','rain'); A.tab('eat')")
+        page.wait_for_timeout(200)
+        empty = page.evaluate("""() => {
+          const img = document.querySelector('#view .empty img');
+          return { src: img ? img.getAttribute('src') : '', w: img ? img.naturalWidth : 0, text: (document.querySelector('#view .empty p') || {}).textContent || '' };
+        }""")
+        check("An empty food list shows the empty illustration", empty["src"] == "assets/empty/eat-empty.png" and empty["w"] > 0 and "Nothing on this list" in empty["text"], str(empty))
+        page.evaluate("A.eatSet('kind','all'); A.setNow(600); A.tab('now')")
         page.wait_for_timeout(200)
         coffee = page.evaluate("() => document.querySelector('#view').innerText")
         check("Mid-morning Now tab suggests a coffee", "coffee" in coffee.lower() and "Confirm this with the cast member" in coffee, coffee[:240])
@@ -224,7 +257,7 @@ def main():
         page.wait_for_timeout(200)
         lunch = page.evaluate("() => document.querySelector('#view').innerText")
         check("A Friday Disneyland lunch suggestion stays in that park", "Pym" not in lunch and "Plaza Inn" in lunch or "Red Rose" in lunch or "Rancho" in lunch, lunch[:240])
-        page.evaluate("A.setNow(null); A.eatSet('park','auto'); A.tab('now')")
+        page.evaluate("A.setNow(null); A.eatSet('park','auto'); A.eatSet('kind','all'); A.tab('now')")
 
         # Feedback is disabled in this copy: the button stays hidden and nothing is posted.
         page.evaluate("A.tab('settings')")
