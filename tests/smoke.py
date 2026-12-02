@@ -207,7 +207,10 @@ def main():
           return { listed: t.includes('Plaza Inn') && t.includes('Confirm this with the cast member'), suggested: t.toLowerCase().includes('suggested'), h: r.height, w: r.width, n: tabs.length, overflow: last.right > bar.right + 1, th: tabs[0].getBoundingClientRect().height };
         }""")
         check("Eat tab lists a Disneyland counter and tells you to confirm at the counter", eat["listed"] and eat["suggested"], str(eat))
-        check("Eat controls and the tab bar are at least 44px and six tabs fit", eat["h"] >= 44 and eat["w"] >= 44 and eat["th"] >= 44 and eat["n"] == 6 and not eat["overflow"], str(eat))
+        check("Eat controls and the tab bar are at least 44px and five tabs fit", eat["h"] >= 44 and eat["w"] >= 44 and eat["th"] >= 44 and eat["n"] == 5 and not eat["overflow"], str(eat))
+        gear = page.evaluate("""() => { const b = document.querySelector('#setbtn'); const r = b.getBoundingClientRect(); b.click(); const open = JSON.parse(localStorage.getItem('dd-local')).tab === 'settings' && document.querySelector('#view').innerText.includes('Show live wait times');
+          document.querySelector('#setbtn').click(); return { open, back: JSON.parse(localStorage.getItem('dd-local')).tab, w: r.width, h: r.height }; }""")
+        check("Settings opens from the header button and the same button goes back", gear["open"] and gear["back"] == "eat" and gear["w"] >= 32, str(gear))
         manifest = json.loads((ROOT / "manifest.webmanifest").read_text())
         mask = [i for i in manifest.get("icons", []) if i.get("purpose") == "maskable"]
         check("Manifest lists one maskable 512 icon", len(mask) == 1 and mask[0].get("src") == "icons/icon-512-maskable.png" and mask[0].get("sizes") == "512x512", str(manifest.get("icons")))
@@ -797,6 +800,8 @@ def main():
         page.wait_for_timeout(150)
         check("The photo shows on a Day tab chip", page.evaluate("() => !!document.querySelector('.who .av img')"))
         page.evaluate("A.tab('family')")
+        page.locator(".person .open").first.click()
+        page.wait_for_timeout(100)
         page.locator("input[type=date]").first.fill("2019-04-02")
         page.wait_for_timeout(100)
         check("A birthday date typed on Family is saved on that person", page.evaluate("() => JSON.parse(localStorage.getItem('dd-profile')).people.find(x => x.id === 'p1').birthday") == "2019-04-02")

@@ -21,7 +21,7 @@ The people in the screenshots are a made-up family.
 - A setup flow on first open: park, park hopping and date, who is coming (names, kids' ages and heights, and egg or dairy allergies if you know them), nap or break time, must-do rides, and any special occasion. Allergies are a reminder for the counter. They are not an official allergen list.
 - A plan built from those answers. A birthday adds a celebration button stop and a treat stop.
 - Park hopping: turn it on in setup and the plan walks you across the Esplanade to the other park, at a time you pick or one the planner picks to split the day fairly. Rides you add later go into the part of the day spent in their own park.
-- Six tabs: **Now** (what to do next, including a food suggestion when it is time for lunch or coffee, and holiday shows you can add), **Day** (the whole plan), **Map** (the route and walking time), **Eat** (kid food and coffee from the notes, with the price that was in the photo, a save button, and a way to use a place for lunch or dinner), **Family** (who can ride what), and **Settings**.
+- Five tabs: **Now** (what to do next, including a food suggestion when it is time for lunch or coffee, and holiday shows you can add), **Day** (the whole plan), **Map** (the route and walking time), **Eat** (kid food and coffee from the notes, with the price that was in the photo, a save button, and a way to use a place for lunch or dinner), **Family** (who can ride what). **Settings** opens from the round button at the top right, and **Add a stop** is the **+** at the top of the Day tab.
 - A dining reservation, if you enter one during setup, stays locked at that time. Holiday shows are listed and stay off the plan until you add one. Saves and meal choices are shared with the group along with the rest of the plan.
 - Everything stays on your phone. There is no account and no server.
 - Optional: share the plan and live locations with the rest of your group (see below). This is off until you set it up.
@@ -89,7 +89,7 @@ Disney does not provide these numbers, so they can be wrong or late. Check the o
 - The **Park** map is Disney's own illustrated map. The app loads it from Disney's servers while you browse. Nothing from Disney is stored in this project. It is unofficial, so Disney could change or block it at any time. If the tiles stop loading, the app switches to the free street map by itself.
 - The **Street** map is OpenStreetMap, which is free and open. The walking routes also come from OpenStreetMap data. © OpenStreetMap contributors, ODbL.
 - If you want no Disney requests at all, set `disneyMapTiles: false` in `config.js`.
-- There are no Disney photos or logos in this project. The pictures in the app are emoji and drawn shapes.
+- There are no Disney photos or logos in this project. The pictures in the app are original line drawings in `assets/` and drawn shapes.
 
 Ride height limits and Lightning Lane Multi Pass rides in `catalog.js` were checked on disneyland.com (Disneyland Park in October 2026, California Adventure on November 5, 2026). They change, so check the official Disneyland app before you go.
 

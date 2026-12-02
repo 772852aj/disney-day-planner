@@ -90,7 +90,7 @@
     const label = D.PARK_LABEL || "Disneyland Park";
     document.getElementById("eyebrow").textContent = label + " · " + dl;
     const mt = document.querySelector(".maptitle .eyebrow"); if (mt) mt.textContent = D.SECOND ? "Disneyland Resort" : label; // the short name fits beside the map buttons
-    document.getElementById("heading").innerHTML = (D.GROUP ? D.GROUP.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])) + " " : "Your ") + "<em>day</em>";
+    document.getElementById("heading").innerHTML = (D.GROUP ? D.GROUP.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])) + " " : "Your ") + 'day<span class="dot">.</span>';
     try { await loadApp(); } catch (e) { showNote("Something did not load", "Refresh the page. If it keeps happening, check your connection.", true); return; }
     window.DDIntro.run(D);
   }

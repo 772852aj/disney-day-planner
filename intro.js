@@ -1,5 +1,5 @@
 /*
-  Opening animation: a drawn fairy-tale castle, stars, and one firework per traveller.
+  Opening animation: a generic drawn storybook castle in dusk colors, stars, and one firework per traveller.
   A traveller's own photo shows in their circle when they added one. No Disney artwork.
   Plays once, then not again for ten minutes. Tap to skip.
   Add ?intro to the address to replay it, or ?intro=hold to keep it running.
@@ -25,11 +25,11 @@ window.DDIntro = (function () {
     st.innerHTML = sh;
 
     /* castle: a generic storybook castle drawn from plain shapes */
-    var T = [{ x: 34, w: 30, top: 128, apex: 84 }, { x: 86, w: 38, top: 100, apex: 40 }, { x: 150, w: 60, top: 64, apex: -2, big: true }, { x: 236, w: 38, top: 100, apex: 40 }, { x: 296, w: 30, top: 128, apex: 84 }];
+    var T = [{ x: 30, w: 30, top: 122, apex: 80 }, { x: 84, w: 40, top: 96, apex: 34 }, { x: 150, w: 60, top: 64, apex: -2, big: true }, { x: 238, w: 34, top: 110, apex: 58 }, { x: 292, w: 34, top: 136, apex: 98 }];
     var svg = '<svg viewBox="0 -20 360 220" preserveAspectRatio="xMidYMax meet"><defs>' +
-      '<linearGradient id="gw" x1="0" x2="1"><stop offset="0" stop-color="#e9bfd3"/><stop offset=".55" stop-color="#c593b0"/><stop offset="1" stop-color="#6e4a6e"/></linearGradient>' +
-      '<linearGradient id="gs" x1="0" x2="1"><stop offset="0" stop-color="#8fb0ff"/><stop offset=".5" stop-color="#4a6fe0"/><stop offset="1" stop-color="#22336f"/></linearGradient>' +
-      '<linearGradient id="gk" x1="0" x2="1"><stop offset="0" stop-color="#e6d6c6"/><stop offset=".6" stop-color="#bda493"/><stop offset="1" stop-color="#6b5450"/></linearGradient>' +
+      '<linearGradient id="gw" x1="0" x2="1"><stop offset="0" stop-color="#6c5cab"/><stop offset=".55" stop-color="#44377f"/><stop offset="1" stop-color="#261d55"/></linearGradient>' +
+      '<linearGradient id="gs" x1="0" x2="1"><stop offset="0" stop-color="#9a86d8"/><stop offset=".5" stop-color="#5a4698"/><stop offset="1" stop-color="#2c2160"/></linearGradient>' +
+      '<linearGradient id="gk" x1="0" x2="1"><stop offset="0" stop-color="#a596cf"/><stop offset=".6" stop-color="#6f62a6"/><stop offset="1" stop-color="#3b3070"/></linearGradient>' +
       '<linearGradient id="gd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></linearGradient>' +
       '</defs>';
     var cren = "M20 150 "; for (var cx = 20; cx < 340; cx += 16) { cren += "h8 v-9 h8 v9 "; } cren += "V200 H20 Z";

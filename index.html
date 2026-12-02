@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Day Planner">
-<meta name="theme-color" content="#0b1026">
+<meta name="theme-color" content="#0d1131">
 <title>Disney Day Planner</title>
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
@@ -17,11 +17,8 @@
 <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="splash/splash-1170x2532.png">
 <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3)" href="splash/splash-1284x2778.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,400..600,0..100;1,9..144,400..600,0..100&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb" crossorigin="anonymous">
-<link rel="stylesheet" href="styles.css?v=4">
+<link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
 <div id="setup" hidden></div>
@@ -40,7 +37,14 @@
 <div class="wrap">
   <header>
     <p class="eyebrow" id="eyebrow">Disneyland Park</p>
-    <div class="row"><h1 id="heading">Your <em>day</em></h1><span class="clock"><b id="clock"></b><i id="sync">…</i></span></div>
+    <div class="hrow">
+      <h1 id="heading">Your day<span class="dot">.</span></h1>
+      <div class="hbtns">
+        <button class="gbtn glass" id="addbtn" onclick="A.addSheet(true)" aria-label="Add a stop" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <span class="clock glass" id="clockpill" data-sync="…"><i class="sd" aria-hidden="true"></i><b id="clock"></b><span class="vh">, </span><i id="sync" class="vh">…</i></span>
+        <button class="gbtn glass" id="setbtn" onclick="A.settings()" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7.5h3M12 7.5h8M4 16.5h8M17 16.5h3"/><circle cx="9.5" cy="7.5" r="2.5"/><circle cx="14.5" cy="16.5" r="2.5"/></svg></button>
+      </div>
+    </div>
   </header>
   <main id="view"></main>
 </div>
@@ -54,13 +58,12 @@
   </div>
   <div id="sheet" class="sheet"></div>
 </div>
-<nav class="tabs">
+<nav class="tabs" aria-label="Tabs">
   <button data-tab="now" onclick="A.tab('now')"><img class="tabidle" src="assets/tabs/now.svg" alt=""><img class="tabon" src="assets/tabs/now-fill.svg" alt=""><span>Now</span></button>
   <button data-tab="day" onclick="A.tab('day')"><img class="tabidle" src="assets/tabs/day.svg" alt=""><img class="tabon" src="assets/tabs/day-fill.svg" alt=""><span>Day</span></button>
   <button data-tab="map" onclick="A.tab('map')"><img class="tabidle" src="assets/tabs/map.svg" alt=""><img class="tabon" src="assets/tabs/map-fill.svg" alt=""><span>Map</span></button>
   <button data-tab="eat" onclick="A.tab('eat')"><img class="tabidle" src="assets/tabs/eat.svg" alt=""><img class="tabon" src="assets/tabs/eat-fill.svg" alt=""><span>Eat</span></button>
   <button data-tab="family" onclick="A.tab('family')"><img class="tabidle" src="assets/tabs/family.svg" alt=""><img class="tabon" src="assets/tabs/family-fill.svg" alt=""><span>Family</span></button>
-  <button data-tab="settings" onclick="A.tab('settings')"><img class="tabidle" src="assets/tabs/settings.svg" alt=""><img class="tabon" src="assets/tabs/settings-fill.svg" alt=""><span>Settings</span></button>
 </nav>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO" crossorigin="anonymous"></script>
 <script src="config.js"></script>
