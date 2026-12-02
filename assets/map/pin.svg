@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="46" height="52" viewBox="0 0 46 52">
+<title>Map pin</title>
+<!-- Kind-icon window: centre (23,21), diameter 24. Place an 18px kind icon at x=14, y=12.
+     Number-badge hook: centre (38,8), r=6. -->
+<path id="shell" d="M23 50C17 42.5 5 33.5 5 21a18 18 0 0 1 36 0c0 12.5-12 21.5-18 29z" fill="#121a3d" stroke="#e3b95c" stroke-width="2" stroke-linejoin="round"/>
+<circle id="window" cx="23" cy="21" r="12" fill="#1d2550"/>
+<circle cx="23" cy="21" r="12" fill="none" stroke="#e3b95c" stroke-opacity=".45" stroke-width="1"/>
+<circle id="badge-hook" cx="38" cy="8" r="6" fill="#e3b95c" stroke="#121a3d" stroke-width="2"/>
+</svg>

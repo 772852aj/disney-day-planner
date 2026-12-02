@@ -1,21 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Storybook castle"><rect width="512" height="512" rx="104" fill="#0b1026"/>
-<g transform="translate(0 14)">
-<g fill="#ffe9a8"><circle cx="78" cy="96" r="5"/><circle cx="436" cy="120" r="4"/><circle cx="410" cy="58" r="3"/></g>
-<rect x="96" y="330" width="320" height="110" fill="#d9a3bf"/>
-<g fill="#d9a3bf"><rect x="96" y="310" width="26" height="22"/><rect x="145" y="310" width="26" height="22"/><rect x="341" y="310" width="26" height="22"/><rect x="390" y="310" width="26" height="22"/></g>
-<rect x="104" y="250" width="64" height="190" fill="#c593b0"/>
-<rect x="344" y="270" width="64" height="170" fill="#c593b0"/>
-<rect x="214" y="215" width="84" height="225" fill="#e6b9cf"/>
-<polygon points="96,254 176,254 136,160" fill="#4a6fe0"/>
-<polygon points="336,274 416,274 376,190" fill="#4a6fe0"/>
-<polygon points="202,219 310,219 256,92" fill="#4a6fe0"/>
-<polygon points="96,254 136,254 136,160" fill="#8fb0ff" opacity=".55"/>
-<polygon points="336,274 376,274 376,190" fill="#8fb0ff" opacity=".55"/>
-<polygon points="202,219 256,219 256,92" fill="#8fb0ff" opacity=".55"/>
-<path d="M256 92V50" stroke="#e3b95c" stroke-width="7" stroke-linecap="round"/>
-<polygon points="259,50 304,65 259,80" fill="#e3b95c"/>
-<path d="M232 440V384a24 24 0 0 1 48 0V440z" fill="#e3b95c"/>
-<path d="M256 330v-0" stroke="none"/>
-<g fill="#e3b95c"><rect x="128" y="290" width="16" height="30" rx="8"/><rect x="368" y="310" width="16" height="30" rx="8"/><rect x="246" y="256" width="20" height="38" rx="10"/></g>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><title>Day Planner app mark: a gold lantern</title>
+  <defs><linearGradient id="i-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#121a3d"/><stop offset="1" stop-color="#0b1026"/>
+    </linearGradient>
+    <radialGradient id="i-glass" cx="0" cy="-4" r="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f3d58a" stop-opacity=".55"/>
+      <stop offset=".55" stop-color="#e3b95c" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#161d3f" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="i-halo" cx="0" cy="-10" r="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f3d58a" stop-opacity=".26"/>
+      <stop offset=".45" stop-color="#e3b95c" stop-opacity=".10"/>
+      <stop offset="1" stop-color="#e3b95c" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="i-clip"><rect width="512" height="512" rx="104"/></clipPath>
+  </defs>
+  <g clip-path="url(#i-clip)">
+    <rect width="512" height="512" rx="104" fill="url(#i-bg)"/>
+    <path d="M120 123C122.7 135.3 122.7 135.3 135 138C122.7 140.7 122.7 140.7 120 153C117.3 140.7 117.3 140.7 105 138C117.3 135.3 117.3 135.3 120 123Z" fill="#f3d58a"/><path d="M394 105C395.98 114.02 395.98 114.02 405 116C395.98 117.98 395.98 117.98 394 127C392.02 117.98 392.02 117.98 383 116C392.02 114.02 392.02 114.02 394 105Z" fill="#f3d58a"/><path d="M414 322C415.44 328.56 415.44 328.56 422 330C415.44 331.44 415.44 331.44 414 338C412.56 331.44 412.56 331.44 406 330C412.56 328.56 412.56 328.56 414 322Z" fill="#f3d58a"/><circle cx="98" cy="318" r="4.5" fill="#f3d58a" opacity=".8"/><circle cx="156" cy="414" r="3.5" fill="#f3d58a" opacity=".8"/><circle cx="364" cy="420" r="4" fill="#f3d58a" opacity=".8"/><circle cx="432" cy="214" r="3.5" fill="#f3d58a" opacity=".8"/><circle cx="196" cy="92" r="3" fill="#f3d58a" opacity=".8"/>
+    <g transform="translate(256 293.95) scale(1.1)"><circle cx="0" cy="-10" r="230" fill="url(#i-halo)"/>
+    <circle cx="0" cy="-150" r="14" fill="none" stroke="#e3b95c" stroke-width="10"/>
+    <rect x="-8" y="-137" width="16" height="16" rx="4" fill="#e3b95c"/>
+    <path d="M-28 -122H28L56 -86H-56Z" fill="#e3b95c" stroke="#e3b95c" stroke-width="8" stroke-linejoin="round"/>
+    <rect x="-68" y="-90" width="136" height="18" rx="9" fill="#e3b95c"/>
+    <path d="M-50 -72H50L44 60H-44Z" fill="#161d3f"/>
+    <path d="M-50 -72H50L44 60H-44Z" fill="url(#i-glass)"/>
+    <path d="M-50 -72H50L44 60H-44Z" fill="none" stroke="#e3b95c" stroke-width="12" stroke-linejoin="round"/>
+    <path d="M0 -48C4.8 -12.72 4.8 -12.72 30 -6C4.8 0.72 4.8 0.72 0 36C-4.8 0.72 -4.8 0.72 -30 -6C-4.8 -12.72 -4.8 -12.72 0 -48Z" fill="#f3d58a"/>
+    <rect x="-68" y="58" width="136" height="18" rx="9" fill="#e3b95c"/>
+    <path d="M-40 74H40L32 96H-32Z" fill="#e3b95c" stroke="#e3b95c" stroke-width="6" stroke-linejoin="round"/></g>
+  </g>
 </svg>

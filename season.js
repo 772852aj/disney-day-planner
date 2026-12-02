@@ -11,7 +11,7 @@
 
   const FOOD = [
     {
-      id: "f-pym", place: "Pym Test Kitchen", park: "dca", day: "fri", land: "ac",
+      id: "f-pym", place: "Pym Test Kitchen", park: "dca", land: "ac",
       kinds: ["food", "coffee"], rain: false,
       items: [
         { name: "Kid's Buttered Noodles", price: "$9.99", kid: true,
@@ -29,7 +29,7 @@
       link: cdine("pym-test-kitchen"),
     },
     {
-      id: "f-boardwalk", place: "Boardwalk Pizza & Pasta", park: "dca", day: "fri", land: "pp",
+      id: "f-boardwalk", place: "Boardwalk Pizza & Pasta", park: "dca", land: "pp",
       kinds: ["food", "snack"], rain: false,
       items: [
         { name: "Spaghetti with Turkey Meatballs", price: "$8.99", kid: true,
@@ -44,7 +44,7 @@
       link: cdine("boardwalk-pizza-pasta"),
     },
     {
-      id: "f-flos", place: "Flo's V8 Cafe", park: "dca", day: "fri", land: "cl",
+      id: "f-flos", place: "Flo's V8 Cafe", park: "dca", land: "cl",
       kinds: ["food"], rain: false,
       items: [
         { name: "Mack's Mac & Cheese", price: null, kid: true,
@@ -62,7 +62,7 @@
       link: cdine("flos-v8-cafe"),
     },
     {
-      id: "f-smoke", place: "Smokejumpers Grill", park: "dca", day: "fri", land: "gp",
+      id: "f-smoke", place: "Smokejumpers Grill", park: "dca", land: "gp",
       kinds: ["food", "coffee"], rain: false,
       items: [
         { name: "French Toast Sticks", price: "$9.99", kid: true,
@@ -80,7 +80,7 @@
       link: cdine("smokejumpers-grill"),
     },
     {
-      id: "f-redrose", place: "Red Rose Taverne", park: "disneyland", day: "sat", land: "fl",
+      id: "f-redrose", place: "Red Rose Taverne", park: "disneyland", land: "fl",
       kinds: ["food", "coffee"], rain: false,
       items: [
         { name: "Mickey-shaped Pancake", price: "$9.49", kid: true,
@@ -95,7 +95,7 @@
       link: dine("red-rose-taverne"),
     },
     {
-      id: "f-rancho", place: "Rancho del Zocalo", park: "disneyland", day: "sat", land: "fr",
+      id: "f-rancho", place: "Rancho del Zocalo", park: "disneyland", land: "fr",
       kinds: ["food", "snack"], rain: true,
       items: [
         { name: "Cheese Quesadilla", price: "$8.99", kid: true,
@@ -110,7 +110,7 @@
       link: dine("rancho-del-zocalo-restaurante"),
     },
     {
-      id: "f-plaza", place: "Plaza Inn", park: "disneyland", day: "sat", land: "ms",
+      id: "f-plaza", place: "Plaza Inn", park: "disneyland", land: "ms",
       kinds: ["food"], rain: false,
       items: [
         { name: "Penne Pasta", price: "$8.49", kid: true,
@@ -122,7 +122,7 @@
       link: dine("plaza-inn"),
     },
     {
-      id: "f-jolly", place: "Jolly Holiday Bakery", park: "disneyland", day: "sat", land: "ms",
+      id: "f-jolly", place: "Jolly Holiday Bakery", park: "disneyland", land: "ms",
       kinds: ["coffee"], rain: false,
       items: [
         { name: "Peppermint Mocha Cold Brew", price: null, coffee: true,
@@ -134,7 +134,7 @@
       link: dine("jolly-holiday-bakery-cafe"),
     },
     {
-      id: "f-bengal", place: "Bengal Barbecue", park: "disneyland", day: "sat", land: "al",
+      id: "f-bengal", place: "Bengal Barbecue", park: "disneyland", land: "al",
       kinds: ["coffee"], rain: false,
       items: [
         { name: "Vietnamese Iced Coffee", price: null, coffee: true,
@@ -146,7 +146,7 @@
       link: dine("bengal-barbecue"),
     },
     {
-      id: "f-harbour", place: "Harbour Galley", park: "disneyland", day: "sat", land: "nos",
+      id: "f-harbour", place: "Harbour Galley", park: "disneyland", land: "nos",
       kinds: ["coffee"], rain: false,
       items: [
         { name: "Brown Butter Maple Cold Brew", price: null, coffee: true,
@@ -158,7 +158,7 @@
       link: dine("harbour-galley"),
     },
     {
-      id: "f-hungry", place: "Hungry Bear Barbecue", park: "disneyland", day: "sat", land: "cc",
+      id: "f-hungry", place: "Hungry Bear Barbecue", park: "disneyland", land: "cc",
       kinds: ["coffee"], rain: false,
       items: [
         { name: "Grizzly Pumpkin Cold Brew", price: null, coffee: true,
@@ -170,7 +170,7 @@
       link: dine("hungry-bear-restaurant"),
     },
     {
-      id: "f-troubadour", place: "Troubadour Tavern", park: "disneyland", day: "sat", land: "fl",
+      id: "f-troubadour", place: "Troubadour Tavern", park: "disneyland", land: "fl",
       kinds: ["coffee"], rain: false,
       items: [
         { name: "Mud Cake Cold Brew", price: null, coffee: true,

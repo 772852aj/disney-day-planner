@@ -52,9 +52,22 @@ window.DDSetup = (function () {
         <label class="sfield">Trip name <small>Optional. It becomes the title, like The Rivera family.</small>
           <input data-k="groupName" data-t="str" value="${esc(S.groupName)}" placeholder="The Rivera family" maxlength="40" autocomplete="off">
         </label>
-        ${S.people.map((p, i) => `
+        ${S.people.map((p, i) => {
+          const ini = ((p.name || "").trim().charAt(0) || "?").toUpperCase();
+          const col = K.PALETTE[i % K.PALETTE.length];
+          const photo = K.cleanPhoto(p.photo);
+          return `
           <div class="person-card">
             ${S.people.length > 1 ? `<button class="rm" data-rm="${i}" aria-label="Remove ${esc(p.name || "this person")}">×</button>` : ""}
+            <div class="phrow">
+              <button type="button" class="avhit" data-photo="${i}" aria-label="${photo ? "Change photo of" : "Add a photo of"} ${esc(p.name || "this person")}">
+                <span class="av${photo ? " hasphoto" : ""}" style="--s:72px;background:${col}">${photo ? `<img alt="" src="${esc(photo)}" onerror="this.remove()">` : ""}<b>${esc(ini)}</b></span>
+              </button>
+              <div>
+                <p class="lead" style="margin:0;font-size:13px">Tap the circle to add a photo from your camera or library.</p>
+                ${photo ? `<button type="button" class="btn" data-clear-photo="${i}">Remove photo</button>` : ""}
+              </div>
+            </div>
             <label class="sfield">Name<input data-k="people.${i}.name" data-t="str" value="${esc(p.name)}" placeholder="First name" maxlength="20" autocomplete="off"></label>
             <div class="seg2" role="group" aria-label="Adult or child"><button data-kid="${i}:0" class="${p.kid ? "" : "on"}">Adult</button><button data-kid="${i}:1" class="${p.kid ? "on" : ""}">Child</button></div>
             ${p.kid ? `<div class="two">
@@ -62,12 +75,14 @@ window.DDSetup = (function () {
               <label class="sfield">Height<select data-k="people.${i}.inches" data-t="numOrNull" data-redraw="1"><option value="">Estimate it</option>${Array.from({ length: 39 }, (_, h) => 28 + h).map(h => `<option value="${h}" ${p.inches === h ? "selected" : ""}>${h} in</option>`).join("")}</select></label>
             </div>
             ${!p.inches && p.age != null ? `<p class="lead" style="margin:0;font-size:13px">Estimated at about ${K.estimateInches(p.age)} in. Measure before you go if a ride limit matters.</p>` : ""}` : ""}
+            <label class="sfield">Birthday <small>Optional</small><input type="date" data-k="people.${i}.birthday" data-t="str" value="${esc(p.birthday || "")}"></label>
             <div class="algrow" role="group" aria-label="Allergies">
               <label class="alg"><input type="checkbox" data-alg="${i}:egg" ${(p.allergies || []).includes("egg") ? "checked" : ""}> Egg</label>
               <label class="alg"><input type="checkbox" data-alg="${i}:dairy" ${(p.allergies || []).includes("dairy") ? "checked" : ""}> Dairy</label>
             </div>
             <p class="lead" style="margin:0;font-size:13px">Optional. The food list uses this, and you still confirm every order at the counter.</p>
-          </div>`).join("")}
+          </div>`;
+        }).join("")}
         <button class="btn" data-add="1">+ Add another person</button>`,
       check: () => {
         S.people.forEach(p => { p.name = (p.name || "").trim(); });
@@ -126,7 +141,7 @@ window.DDSetup = (function () {
       lead: () => `Birthdays, anniversaries and first visits add a free ${S.park === "dca" ? "Chamber of Commerce" : "City Hall"} button and a treat stop to the day.`,
       html: () => `
         <div class="chips" role="group" aria-label="Occasion">${[["none", "Nothing special"], ["birthday", "Birthday"], ["anniversary", "Anniversary"], ["first", "First visit"], ["other", "Something else"]].map(([v, l]) => `<button data-occ="${v}" class="${S.occasion.type === v ? "on" : ""}">${l}</button>`).join("")}</div>
-        ${S.occasion.type === "birthday" ? `<label class="sfield">Whose birthday?<select data-k="occasion.forId" data-t="str"><option value="all" ${S.occasion.forId === "all" ? "selected" : ""}>Not sure / everyone</option>${S.people.map(p => `<option value="${p.id}" ${S.occasion.forId === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>` : ""}
+        ${S.occasion.type === "birthday" ? `<p class="grp">Whose birthday?</p><div class="chips" role="group" aria-label="Whose birthday?"><button type="button" data-bday="all" class="${!(S.occasion.forIds || []).length ? "on" : ""}">Not sure</button>${S.people.map(p => `<button type="button" data-bday="${p.id}" class="${(S.occasion.forIds || []).includes(p.id) ? "on" : ""}">${esc(p.name || "Someone")}</button>`).join("")}</div><p class="lead" style="margin:8px 0 0;font-size:13px">Tap everyone who is celebrating. The intro gives each of them fireworks.</p>` : ""}
         ${S.occasion.type === "other" ? `<label class="sfield">What are you celebrating?<input data-k="occasion.label" data-t="str" value="${esc(S.occasion.label)}" placeholder="Graduation, retirement, a big win" maxlength="40" autocomplete="off"></label>` : ""}
         <div class="recap">${recap()}</div>`,
       check: () => {},
@@ -201,6 +216,16 @@ window.DDSetup = (function () {
     }));
     root.querySelectorAll("[data-hop]").forEach(b => b.addEventListener("change", () => { S.hop.to = b.checked ? other(S.park) : ""; err = ""; rerenderKeepScroll(); }));
     root.querySelectorAll("[data-occ]").forEach(b => b.addEventListener("click", () => { S.occasion.type = b.getAttribute("data-occ"); rerenderKeepScroll(); }));
+    root.querySelectorAll("[data-bday]").forEach(b => b.addEventListener("click", () => {
+      const id = b.getAttribute("data-bday");
+      if (!Array.isArray(S.occasion.forIds)) S.occasion.forIds = [];
+      if (id === "all") S.occasion.forIds = [];
+      else S.occasion.forIds = S.occasion.forIds.includes(id) ? S.occasion.forIds.filter(x => x !== id) : S.occasion.forIds.concat([id]);
+      S.occasion.forId = S.occasion.forIds[0] || "all";
+      rerenderKeepScroll();
+    }));
+    root.querySelectorAll("[data-photo]").forEach(b => b.addEventListener("click", () => openPhoto(+b.getAttribute("data-photo"))));
+    root.querySelectorAll("[data-clear-photo]").forEach(b => b.addEventListener("click", () => { delete S.people[+b.getAttribute("data-clear-photo")].photo; rerenderKeepScroll(); }));
     root.querySelectorAll("[data-book]").forEach(el => el.addEventListener("change", () => {
       const key = el.getAttribute("data-book");
       const cur = (S.bookings && S.bookings[0]) || { id: "bk1", title: "", placeId: "", land: "", at: null, dur: 60 };
@@ -226,22 +251,56 @@ window.DDSetup = (function () {
       // finish
       for (let i = 0; i < SCREENS.length - 1; i++) { const e2 = SCREENS[i].check(); if (e2) { step = i; err = e2; return render(); } }
       const profile = clone(S);
-      profile.people.forEach(p => { p.allergies = ["egg", "dairy"].filter(a => (p.allergies || []).includes(a)); });
+      profile.people.forEach(p => {
+        p.allergies = ["egg", "dairy"].filter(a => (p.allergies || []).includes(a));
+        const photo = K.cleanPhoto(p.photo);
+        if (photo) p.photo = photo; else delete p.photo;
+        const birthday = K.cleanBirthday(p.birthday);
+        if (birthday) p.birthday = birthday; else delete p.birthday;
+      });
       const parksToday = [profile.park].concat(profile.hop.to ? [profile.hop.to] : []);
       profile.bookings = (profile.bookings || []).filter(b => b && b.title && b.land && typeof b.at === "number" && parksToday.includes(K.parkOf(b.land)));
       profile.mustDo = profile.mustDo.filter(id => K.CATALOG.some(c => c.id === id && parksToday.includes(K.parkOf(c.land))));
       if (!profile.hop.to) profile.hop.at = null;
-      if (profile.occasion.type !== "birthday") profile.occasion.forId = "all";
+      if (profile.occasion.type !== "birthday") { profile.occasion.forId = "all"; profile.occasion.forIds = []; }
+      else {
+        const ids = profile.people.map(p => p.id).filter(id => (profile.occasion.forIds || []).includes(id));
+        profile.occasion.forIds = ids;
+        profile.occasion.forId = ids[0] || "all";
+      }
       if (profile.occasion.type !== "other") profile.occasion.label = "";
       try { K.build(profile); } catch (ex) { err = String(ex.message || ex); return render(); }
       opts.onDone(profile);
     }));
   }
 
+  function openPhoto(i) {
+    let input = document.getElementById("setupPhoto");
+    if (!input) {
+      input = document.createElement("input");
+      input.type = "file";
+      input.accept = "image/*";
+      input.id = "setupPhoto";
+      input.hidden = true;
+      document.body.appendChild(input);
+    }
+    input.onchange = () => {
+      const file = input.files && input.files[0];
+      input.value = "";
+      if (!file || !S.people[i]) return;
+      K.fitPhoto(file).then(url => { S.people[i].photo = url; err = ""; rerenderKeepScroll(); }, ex => { err = ex.message || "That photo could not be used."; render(); });
+    };
+    input.click();
+  }
+
   function run(o) {
     opts = o; step = 0; err = ""; napTouched = !!o.initial;
     S = clone(Object.assign(K.defaultProfile(), o.initial || {}));
     S.hop = Object.assign(K.defaultProfile().hop, S.hop || {}); // answers saved before park hopping existed
+    S.occasion = Object.assign(K.defaultProfile().occasion, S.occasion || {});
+    if (!Array.isArray(S.occasion.forIds) || !S.occasion.forIds.length) {
+      S.occasion.forIds = S.occasion.forId && S.occasion.forId !== "all" ? [S.occasion.forId] : [];
+    }
     if (!S.people.length) S.people = K.defaultProfile().people;
     root = document.getElementById("setup"); root.hidden = false;
     document.body.classList.add("setup");

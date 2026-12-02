@@ -1,6 +1,7 @@
 /*
-  Opening animation: a drawn fairy-tale castle, stars, and one firework per traveller with their initial.
-  No photos and no Disney artwork. Plays once, then not again for ten minutes. Tap to skip.
+  Opening animation: a drawn fairy-tale castle, stars, and one firework per traveller.
+  A traveller's own photo shows in their circle when they added one. No Disney artwork.
+  Plays once, then not again for ten minutes. Tap to skip.
   Add ?intro to the address to replay it, or ?intro=hold to keep it running.
 */
 window.DDIntro = (function () {
@@ -47,21 +48,39 @@ window.DDIntro = (function () {
     svg += '<rect class="win" x="138" y="166" width="5" height="9" rx="2.5"/><rect class="win" x="217" y="166" width="5" height="9" rx="2.5"/></svg>';
     document.getElementById("castle").innerHTML = svg; document.getElementById("mirror").innerHTML = svg;
 
-    /* travellers: one firework each (up to five). The finale goes to the birthday person, else the youngest child, else the last one. */
-    var ids = D.ALL.slice(0, 5);
-    var starId = ids[ids.length - 1];
+    /* travellers: one firework each (up to five). Birthday people share the finale near the middle. Otherwise it goes to the youngest child, or the last person. */
     var oc = D.PROFILE && D.PROFILE.occasion;
-    if (oc && oc.type === "birthday" && oc.forId && ids.indexOf(oc.forId) >= 0) starId = oc.forId;
-    else if (D.KIDS.length) { var ky = D.KIDS.filter(function (k) { return ids.indexOf(k) >= 0; }).sort(function (a, b) { return (D.PEOPLE[a].age || 0) - (D.PEOPLE[b].age || 0); }); if (ky.length) starId = ky[0]; }
-    ids = ids.filter(function (x) { return x !== starId; }).concat([starId]);
-    var slots = [[.24, .15, 1500], [.76, .15, 2300], [.16, .33, 3100], [.84, .33, 3900]];
-    var fam = ids.map(function (id, i) {
-      var star = id === starId, s = star ? [.5, .22, 5300] : slots[i] || slots[0];
-      return { n: D.PEOPLE[id].name, ini: D.PEOPLE[id].name.trim()[0].toUpperCase(), c: D.PEOPLE[id].color, x: s[0], y: s[1], at: s[2], star: star };
-    });
     var occTag = oc && oc.type === "birthday" ? "birthday" : oc && oc.type === "anniversary" ? "anniversary" : "";
+    var starIds = oc && oc.type === "birthday" && window.DDK ? DDK.birthdayIds(oc, D.PEOPLE).filter(function (id) { return D.ALL.indexOf(id) >= 0; }) : [];
+    var slots = [[.12, .08, 1500], [.88, .08, 2300], [.12, .42, 3100], [.88, .42, 3900]];
+    function face(id, star, x, y, at) {
+      var P = D.PEOPLE[id];
+      return { id: id, n: P.name, ini: P.name.trim()[0].toUpperCase(), c: P.color, photo: window.DDK && DDK.cleanPhoto(P.photo), x: x, y: y, at: at, star: star };
+    }
+    function starXY(i, n) {
+      if (n <= 1) return [.5, .22];
+      if (n === 2) return [[.38, .22], [.62, .22]][i];
+      if (n === 3) return [[.28, .18], [.50, .30], [.72, .18]][i];
+      if (n === 4) return [[.32, .16], [.68, .16], [.34, .34], [.66, .34]][i];
+      return [[.24, .14], [.50, .14], [.76, .14], [.36, .32], [.64, .32]][i];
+    }
+    var fam;
+    if (starIds.length) {
+      starIds = D.ALL.filter(function (id) { return starIds.indexOf(id) >= 0; }).slice(0, 5);
+      var others = D.ALL.filter(function (id) { return starIds.indexOf(id) < 0; }).slice(0, 5 - starIds.length);
+      fam = others.map(function (id, i) { var s = slots[i] || slots[0]; return face(id, false, s[0], s[1], s[2]); });
+      starIds.forEach(function (id, i) { var xy = starXY(i, starIds.length); fam.push(face(id, true, xy[0], xy[1], 5000 + i * 650)); });
+      if (starIds.length === 2) el.classList.add("duo");
+    } else {
+      var ids = D.ALL.slice(0, 5);
+      var starId = ids[ids.length - 1];
+      if (D.KIDS.length) { var ky = D.KIDS.filter(function (k) { return ids.indexOf(k) >= 0; }).sort(function (a, b) { return (D.PEOPLE[a].age || 0) - (D.PEOPLE[b].age || 0); }); if (ky.length) starId = ky[0]; }
+      ids = ids.filter(function (x) { return x !== starId; }).concat([starId]);
+      fam = ids.map(function (id, i) { var s = id === starId ? [.5, .22, 5300] : (slots[i] || slots[0]); return face(id, id === starId, s[0], s[1], s[2]); });
+    }
     document.getElementById("ifam").innerHTML = fam.map(function (f, i) {
-      return '<figure id="if' + i + '" class="' + (f.star ? "star" : "") + '" style="left:' + (f.x * 100) + "%;top:" + (f.y * 100) + "%;--c:" + f.c + '"><span class="ph"><span class="ini" style="--bgc:' + f.c + '33">' + esc(f.ini) + "</span>" + (f.star && occTag ? "<b>★</b>" : "") + "</span><figcaption>" + esc(f.n) + (f.star && occTag ? "<small>" + occTag + "</small>" : "") + "</figcaption></figure>";
+      var pic = f.photo ? '<img alt="" src="' + esc(f.photo) + '" onerror="this.remove()">' : "";
+      return '<figure id="if' + i + '" data-who="' + f.id + '" class="' + (f.star ? "star" : "") + '" style="left:' + (f.x * 100) + "%;top:" + (f.y * 100) + "%;--c:" + f.c + '"><span class="ph">' + pic + '<span class="ini" style="--bgc:' + f.c + '33">' + esc(f.ini) + "</span>" + (f.star && occTag ? "<b>★</b>" : "") + "</span><figcaption>" + esc(f.n) + (f.star && occTag ? "<small>" + occTag + "</small>" : "") + "</figcaption></figure>";
     }).join("");
     function reveal(i) { var f = document.getElementById("if" + i); if (f) f.classList.add("on"); if (fam[i].star) el.classList.add("finale"); }
 

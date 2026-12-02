@@ -26,7 +26,7 @@
     holdUntil: null, llReturn: {}, profile: D.PROFILE, updatedAt: null,
   });
   let state = blank();
-  let local = { nowOverride: null, tab: "now", remoteAt: null, syncStatus: SYNC_ON ? "…" : "this phone", base: CFG.disneyMapTiles === false ? "street" : "park", eatPark: "auto", eatDay: "auto", eatKind: "all" };
+  let local = { nowOverride: null, tab: "now", remoteAt: null, syncStatus: SYNC_ON ? "…" : "this phone", base: CFG.disneyMapTiles === false ? "street" : "park", eatPark: "auto", eatKind: "all" };
   try {
     const cached = localStorage.getItem("dd-state"); if (cached) state = { ...blank(), ...JSON.parse(cached) };
     const l = localStorage.getItem("dd-local"); if (l) local = { ...local, ...JSON.parse(l) };
@@ -68,6 +68,41 @@
 
   /* ---------- people / heights ---------- */
   const inches = p => (state.prefs.heights && state.prefs.heights[p]) || D.PEOPLE[p].inches;
+  let photoNote = "";
+  function profileLists() {
+    const lists = [];
+    const push = prof => { if (prof && Array.isArray(prof.people) && lists.indexOf(prof.people) < 0) lists.push(prof.people); };
+    push(state.profile); push(D.PROFILE);
+    if (!lists.length && D.PROFILE) { state.profile = D.PROFILE; push(D.PROFILE); }
+    return lists;
+  }
+  function editPerson(id, fn) {
+    profileLists().forEach(list => { const p = list.find(x => x.id === id); if (p) fn(p); });
+    try { localStorage.setItem("dd-profile", JSON.stringify(state.profile || D.PROFILE)); } catch (e) { }
+    commit();
+  }
+  function photoInput() {
+    let input = document.getElementById("photoFile");
+    if (input) return input;
+    input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.id = "photoFile";
+    input.hidden = true;
+    input.addEventListener("change", () => {
+      const id = input.getAttribute("data-for");
+      const file = input.files && input.files[0];
+      input.value = "";
+      if (!file || !id) return;
+      window.DDK.fitPhoto(file).then(url => {
+        photoNote = "";
+        if (D.PEOPLE[id]) D.PEOPLE[id].photo = url;
+        editPerson(id, p => { p.photo = url; });
+      }, ex => { photoNote = ex.message || "That photo could not be used."; render(); });
+    });
+    document.body.appendChild(input);
+    return input;
+  }
   // A height guessed from age, within 2 inches of a limit, must be measured before anyone relies on it.
   const guessNear = (p, item) => !!item.minInches && !!D.PEOPLE[p].estimated && !(state.prefs.heights && state.prefs.heights[p]) && Math.abs(inches(p) - item.minInches) <= 2;
   const canRide = (p, item) => !item.minInches || inches(p) >= item.minInches;
@@ -385,6 +420,18 @@
     pref(k, v) { state.prefs[k] = k === "departure" ? +v : v; commit(); },
     llReturn(id, v) { state.llReturn[id] = v; commit(); },
     height(id, v) { state.prefs.heights = { ...(state.prefs.heights || {}), [id]: +v }; commit(); },
+    pickPhoto(id) {
+      if (!D.PEOPLE[id]) return;
+      const input = photoInput();
+      input.setAttribute("data-for", id);
+      input.click();
+    },
+    clearPhoto(id) { photoNote = ""; if (D.PEOPLE[id]) D.PEOPLE[id].photo = ""; editPerson(id, p => { delete p.photo; }); },
+    birthday(id, v) {
+      const birthday = window.DDK.cleanBirthday(v);
+      if (D.PEOPLE[id]) D.PEOPLE[id].birthday = birthday;
+      editPerson(id, p => { if (birthday) p.birthday = birthday; else delete p.birthday; });
+    },
     allergy(id, which, on) {
       if (which !== "egg" && which !== "dairy") return;
       const people = state.profile && Array.isArray(state.profile.people) ? state.profile.people : null;
@@ -435,10 +482,10 @@
     },
     eatSet(k, v) {
       if (k === "park" && ["auto", "all", "dca", "disneyland"].includes(v)) local.eatPark = v;
-      if (k === "day" && ["auto", "all", "fri", "sat"].includes(v)) local.eatDay = v;
       if (k === "kind" && ["all", "kids", "coffee", "snack", "safe", "near", "rain"].includes(v)) local.eatKind = v;
       persistLocal(); render();
     },
+    eatFilters(open) { eatSheet = !!open; render(); },
     toggleDone() { local.showDone = !local.showDone; persistLocal(); render(); },
     openRow(id) { local.openRow = local.openRow === id ? null : id; persistLocal(); render(); },
     swapModal(id) { modal = { id, f: "best", all: false, other: false }; renderModal(); },
@@ -510,15 +557,26 @@
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // Ids that go inside onclick="..." or value="..." keep only letters, digits, dash and underscore, so nothing can close the attribute or the string.
   const aid = s => esc(String(s).replace(/[^A-Za-z0-9_-]/g, ""));
-  const KIND_ICON = { travel: "🚗", meet: "🤝", ride: "🎢", show: "🎭", meal: "🍽️", break: "😴", task: "📱", treat: "🧁" };
+  const KIND_FILE = { travel: "travel", meet: "meet", ride: "ride", show: "show", meal: "meal", break: "break", task: "task", treat: "treat", food: "food", coffee: "coffee" };
+  let eatSheet = false;
+  function kindFile(item) {
+    const icon = item && item.icon ? String(item.icon) : "";
+    if (item && item.kind === "food" && icon.indexOf("☕") !== -1) return "coffee";
+    return KIND_FILE[item && item.kind] || "task";
+  }
+  const svgImg = (src, px, cls) => `<img class="${cls}" src="${src}" alt="" width="${px}" height="${px}">`;
+  const kindImg = (item, px) => svgImg((px >= 40 ? "assets/kinds/64/" : "assets/kinds/") + kindFile(item) + ".svg", px, "kico");
+  const badgeImg = (name, px) => svgImg("assets/badges/" + name + ".svg", px || 14, "bico");
+  function emptyState(name, text) {
+    return `<div class="empty"><img src="assets/empty/${name}.png" srcset="assets/empty/${name}@2x.png 2x, assets/empty/${name}.png 3x" alt="" width="320"><p>${esc(text)}</p></div>`;
+  }
 
   function avatar(p, size = 36) {
     const P = D.PEOPLE[p];
-    return `<span class="av" style="--s:${size}px;background:${P.color}" title="${esc(P.name)}"><b>${esc(P.short)}</b></span>`;
+    const photo = window.DDK.cleanPhoto(P.photo);
+    return `<span class="av${photo ? " hasphoto" : ""}" style="--s:${size}px;background:${P.color}" title="${esc(P.name)}">${photo ? `<img alt="" src="${esc(photo)}" onerror="this.remove()">` : ""}<b>${esc(P.short)}</b></span>`;
   }
-  const iconOf = item => item.icon || KIND_ICON[item.kind] || "✦";
-  // Every stop gets a small illustrated tile (an emoji on its land's color). No photos are used anywhere.
-  const artTile = (item, cls) => `<span class="${cls} art" style="--c:${D.LANDS[item.land].color}"><i>${iconOf(item)}</i></span>`;
+  const artTile = (item, cls) => `<span class="${cls} art" style="--c:${D.LANDS[item.land].color}">${kindImg(item, cls === "thumb" ? 44 : 64)}</span>`;
   function whoChips(item, editable) {
     const cur = state.who[item.id] || item.who;
     return `<div class="who">${D.ALL.map(p => {
@@ -539,16 +597,16 @@
     if (e.wait == null) return null;
     return { cls: "", text: e.wait === 0 ? "No wait" : `${e.wait} min wait` };
   }
-  const waitChip = (row, item) => { const w = row && row.done ? null : waitInfo(item); return w ? `<span class="tag wait ${w.cls}">${esc(w.text)}</span>` : ""; };
+  const waitChip = (row, item) => { const w = row && row.done ? null : waitInfo(item); return w ? `<span class="tag wait ${w.cls}">${badgeImg(w.cls === "down" ? "down" : "wait", 14)}${esc(w.text)}</span>` : ""; };
   const waitNote = (row, item) => { const w = row && row.done ? null : waitInfo(item); return w && w.cls === "down" ? `<p class="waitnote">${esc(w.note)} Tap Later to try it afterwards, or Skip to drop it.</p>` : ""; };
   const waitCredit = show => show ? `<p class="hint credit">Live waits: <a href="https://themeparks.wiki" target="_blank" rel="noopener">Powered by ThemeParks.wiki</a></p>` : "";
   function tags(row, item) {
     const t = [];
     t.push(waitChip(row, item));
-    if (item.ll === true) t.push(`<span class="tag ll">Lightning Lane${state.llReturn[row.id] ? " " + esc(state.llReturn[row.id]) : ""}</span>`);
-    else if (item.ll === "book") t.push(`<span class="tag ll">Book Lightning Lane</span>`);
+    if (item.ll === true) t.push(`<span class="tag ll">${badgeImg("ll", 14)}Lightning Lane${state.llReturn[row.id] ? " " + esc(state.llReturn[row.id]) : ""}</span>`);
+    else if (item.ll === "book") t.push(`<span class="tag ll">${badgeImg("ll", 14)}Book Lightning Lane</span>`);
     if (row && crossing.has(row.id)) t.push(`<span class="tag">In ${esc(parkShort(row.id))}, walk across</span>`);
-    if (needsSwitch(item)) t.push(`<span class="tag">Rider Switch</span>`);
+    if (needsSwitch(item)) t.push(`<span class="tag">${badgeImg("switch", 14)}Rider Switch</span>`);
     if (item.minInches) t.push(`<span class="tag">${item.minInches}"+</span>`);
     if (item.occasion) t.push(`<span class="tag bd">${esc(item.occasion)}</span>`);
     return t.join("");
@@ -610,7 +668,7 @@
         <div class="mlist">${shown.length ? shown.map(c0 => { const { b, walk, gated, effect, cls } = c0; return `<button class="cand ${cls}" ${gated ? "disabled" : ""} onclick="A.swapTo('${aid(modal.id)}','${aid(b.id)}')">
             ${artTile(b, "thumb")}
             <span class="ctext"><span class="ctitle">${esc(b.title)}</span><span class="cmeta">${KIND[b.kind] || ""} · ${b.dur} min · ${c0.cross ? esc(parkShort(b.id)) : walk ? `${walk} min walk` : "same land"}${b.minInches ? ` · ${b.minInches}"+` : ""}</span></span>
-            <span class="chip ${cls}">${esc(effect)}</span></button>`; }).join("") : `<p class="mempty">${f === "best" ? "Nothing fits cleanly right now. Tap All to see every option." : "Nothing in this group. Tap All."}</p>`}</div>
+            <span class="chip ${cls}">${esc(effect)}</span></button>`; }).join("") : emptyState("swap-empty", f === "best" ? "Nothing fits cleanly right now. Tap All to see every option." : "Nothing in this group. Tap All.")}</div>
       </div>`;
     const newList = host.querySelector(".mlist"); if (newList && top) newList.scrollTop = top;
   }
@@ -623,14 +681,14 @@
         `<button class="btn primary" onclick="A.done('${aid(row.id)}')">Done</button>${row.id === "hop" ? "" : `<button class="btn" onclick="A.skip('${aid(row.id)}')">Skip</button>`}`}
       ${item.ll === true && !row.done ? `<button class="btn" onclick="var v=prompt('Lightning Lane return window, e.g. 2:15-3:15');if(v!=null)A.llReturn('${aid(row.id)}',v)">Return time</button>` : ""}
       ${D.GEO[row.id] ? `<button class="btn quiet" onclick="A.findOnMap('${aid(row.id)}')">Map</button>` : ""}<a class="btn quiet" href="${item.link}" target="_blank" rel="noopener">Disney page</a>
-      ${!item.lock && !row.done ? `<button class="btn quiet sm" onclick="A.move('${aid(row.id)}',-1)">Earlier</button><button class="btn quiet sm" onclick="A.move('${aid(row.id)}',1)">Later</button>${state.pinned[row.id] ? `<button class="btn quiet sm" onclick="A.pin('${aid(row.id)}')" title="Tap to let the planner drop this again">Kept ✓</button>` : ""}<button class="btn quiet sm" onclick="A.swapModal('${aid(row.id)}')">Swap</button>` : ""}
+      ${!item.lock && !row.done ? `<button class="btn quiet sm" onclick="A.move('${aid(row.id)}',-1)">Earlier</button><button class="btn quiet sm" onclick="A.move('${aid(row.id)}',1)">Later</button>${state.pinned[row.id] ? `<button class="btn quiet sm" onclick="A.pin('${aid(row.id)}')" title="Tap to let the planner drop this again">Kept ${badgeImg("check", 14)}</button>` : ""}<button class="btn quiet sm" onclick="A.swapModal('${aid(row.id)}')">Swap</button>` : ""}
       ${!D.PLAN.find(p => p.id === row.id) ? `<button class="btn quiet sm" onclick="A.remove('${aid(row.id)}')">Remove</button>` : ""}
     </div>`;
   }
   function hero(row) {
     const item = ITEMS[row.id]; const land = D.LANDS[item.land];
     return `<article class="hero">
-      <div class="photo art" style="--c:${land.color}"><i>${iconOf(item)}</i></div>
+      <div class="photo art" style="--c:${land.color}">${kindImg(item, 64)}</div>
       <p class="when">Now · ${fmt(row.start)} to ${fmt(row.end)}</p>
       <h2>${esc(item.title)}</h2>
       <p class="sub">${kindTag(item)}<span>${esc(placeName(item))} · ${row.dur} min${row.walk ? ` · ${row.walk} min walk` : ""}</span>${tags(row, item)}</p>
@@ -741,7 +799,7 @@
     const preview = !isTheDay() && local.nowOverride == null ? `<div class="notice">Preview of the plan. Live times start on ${esc(dateLabel())}.</div>` : local.nowOverride != null ? `<div class="notice">Pretend time: ${fmt(local.nowOverride)}<button onclick="A.setNow(null)">Use real time</button></div>` : "";
     return `${preview}${hold}
       ${suggestCard(R)}
-      ${cur ? hero(cur) : `<div class="notice">All done. Drive safe.</div>`}
+      ${cur ? hero(cur) : emptyState("stops-empty", "All done. Drive safe.")}
       <div class="late"><span>Running late?</span><button class="btn" onclick="A.late(15)">+15 min</button><button class="btn" onclick="A.late(30)">+30</button><button class="btn" onclick="A.late(60)">+60</button></div>
       ${holidayBlock()}
       ${D.MULTI && nextLL ? `<div class="notice ll">Lightning Lane: when you scan into the current one (or two hours after booking it), book whichever of these has the soonest window: <b>${D.LL_ORDER.filter(id => state.order.includes(id) && state.statuses[id] !== "done" && state.statuses[id] !== "skipped" && !state.llReturn[id]).map(id => esc(shortTitle(ITEMS[id].title))).join(", ")}</b>. Then type the window on that ride with Return time.</div>` : ""}
@@ -769,7 +827,14 @@
   function renderFamily() {
     const kids = D.KIDS;
     const occ = D.OCC;
-    return `<div class="family">${D.ALL.map(p => { const P = D.PEOPLE[p]; return `<div class="person">${avatar(p, 72)}<h3>${esc(P.name)}</h3><small>${P.role === "kid" ? inches(p) + " in" : "adult"}</small></div>`; }).join("")}</div>
+    return `<div class="family">${D.ALL.map(p => { const P = D.PEOPLE[p]; const photo = window.DDK.cleanPhoto(P.photo); return `<div class="person">
+        <button type="button" class="avhit" onclick="A.pickPhoto('${aid(p)}')" aria-label="${photo ? "Change photo of" : "Add a photo of"} ${esc(P.name)}">${avatar(p, 72)}</button>
+        <div class="meta"><h3>${esc(P.name)}</h3><small>${P.role === "kid" ? inches(p) + " in" : "adult"}</small>
+          <label class="sfield">Birthday <small>Optional</small><input type="date" value="${esc(P.birthday || "")}" onchange="A.birthday('${aid(p)}', this.value)"></label>
+          ${photo ? `<button type="button" class="btn" onclick="A.clearPhoto('${aid(p)}')">Remove photo</button>` : ""}
+        </div></div>`; }).join("")}</div>
+      <p class="hint">Tap a circle to add a photo from your camera or library. A birthday date is optional. The fireworks use the names you chose in setup.</p>
+      ${photoNote ? `<p class="hint">${esc(photoNote)}</p>` : ""}
       <h2 class="sec">Who can ride</h2>
       <table class="rides"><tr><th>Ride</th><th>Min</th>${kids.map(k => `<th>${esc(D.PEOPLE[k].name.slice(0, 7))}</th>`).join("")}</tr>
       ${D.PLAN.concat(D.BONUS).filter(i => i.kind === "ride").map(i => `<tr><td>${esc(i.title)}</td><td>${i.minInches ? i.minInches + '"' : "any"}</td>${kids.map(k => `<td class="${guessNear(k, i) ? "no" : canRide(k, i) ? "ok" : "no"}">${guessNear(k, i) ? "Measure first" : canRide(k, i) ? "Yes" : "No"}</td>`).join("")}</tr>`).join("")}</table>
@@ -813,7 +878,7 @@
       <label class="tog"><div><span>Show live wait times</span><small>On the day of your visit, shows how long each line is right now.</small></div><input type="checkbox" id="liveWaits" ${liveOn() ? "checked" : ""} onchange="A.liveWaits(this.checked)"></label>
       <p class="hint credit"><a href="https://themeparks.wiki" target="_blank" rel="noopener">Powered by ThemeParks.wiki</a></p>
       <h2 class="sec">Add a stop</h2>
-      ${pool.map(b => `<div class="pool"><span>${esc(b.title)}<small>${HOPPING ? esc(parkShort(b.id)) + " · " : ""}${b.minInches ? b.minInches + '" · ' : ""}${b.dur} min</small></span><button class="btn sm" onclick="A.add('${aid(b.id)}')" ${noOneTall(b) ? "disabled title='nobody is tall enough'" : ""}>Add</button></div>`).join("") || "<p class='hint'>Everything is in the plan.</p>"}
+      ${pool.map(b => `<div class="pool"><span>${esc(b.title)}<small>${HOPPING ? esc(parkShort(b.id)) + " · " : ""}${b.minInches ? b.minInches + '" · ' : ""}${b.dur} min</small></span><button class="btn sm" onclick="A.add('${aid(b.id)}')" ${noOneTall(b) ? "disabled title='nobody is tall enough'" : ""}>Add</button></div>`).join("") || emptyState("stops-empty", "Everything is in the plan.")}
       <h2 class="sec">Share with your group</h2>
       ${share}
       ${local.shareMsg ? `<p class="hint">${esc(local.shareMsg)}</p>` : ""}
@@ -831,13 +896,10 @@
 
   function renderEat(R) {
     const land = focusLand(R);
-    const parkNow = D.parkOf(land);
-    const dayNow = parkNow === "dca" ? "fri" : "sat";
-    const parkF = !local.eatPark || local.eatPark === "auto" ? parkNow : local.eatPark;
-    const dayF = !local.eatDay || local.eatDay === "auto" ? dayNow : local.eatDay;
+    const todayParks = D.PARKS && D.PARKS.length ? D.PARKS : [D.parkOf(land)];
+    const parkF = !local.eatPark || local.eatPark === "auto" ? "today" : local.eatPark;
     const kind = local.eatKind || "all";
-    const chip = (on, label, key, val) => `<button class="chip ${on ? "on" : ""}" aria-pressed="${on ? "true" : "false"}" onclick="A.eatSet('${key}','${val}')">${esc(label)}</button>`;
-    const placeOk = f => (parkF === "all" || f.park === parkF) && (dayF === "all" || f.day === dayF);
+    const placeOk = f => parkF === "all" || (parkF === "today" ? todayParks.includes(f.park) : f.park === parkF);
     const scoped = foodList().filter(placeOk);
     const mode = foodWindow(now());
     const meal = bestFood(scoped, land, "meal");
@@ -879,21 +941,41 @@
         ${f.note ? `<p class="note">${esc(f.note)}</p>` : ""}
         <p class="note">${esc(window.DDK.FOOD_CONFIRM)}</p>
         <p class="hint">From ${esc(f.source || "the notes")}.</p>
-        <div class="actions"><button class="btn ${saved ? "on" : ""}" aria-pressed="${saved ? "true" : "false"}" onclick="A.save('${aid(f.id)}')">${saved ? "Saved" : "Save"}</button>${mapBtn}${mealBtn("lunch")}${mealBtn("dinner")}${f.link ? `<a class="btn" href="${esc(f.link)}" target="_blank" rel="noopener">Disney page</a>` : ""}</div>
+        <div class="actions"><button class="btn ${saved ? "on" : ""}" aria-pressed="${saved ? "true" : "false"}" onclick="A.save('${aid(f.id)}')">${badgeImg(saved ? "heart-fill" : "heart", 16)}${saved ? "Saved" : "Save"}</button>${mapBtn}${mealBtn("lunch")}${mealBtn("dinner")}${f.link ? `<a class="btn" href="${esc(f.link)}" target="_blank" rel="noopener">Disney page</a>` : ""}</div>
       </article>`;
     }).join("");
-    const crossed = (parkF === "dca" && dayF === "sat") || (parkF === "disneyland" && dayF === "fri");
-    const empty = crossed
-      ? "Friday in this list is California Adventure, and Saturday is Disneyland. Pick the matching park, or choose All."
-      : "Nothing on this list matches those filters.";
+    const kinds = [
+      ["all", "All", ""],
+      ["kids", "Kids", "assets/food/kids.svg"],
+      ["coffee", "Coffee", "assets/kinds/coffee.svg"],
+      ["snack", "Snacks", "assets/food/snack.svg"],
+      ["safe", "Allergens", "assets/food/allergen.svg"],
+      ["near", "Near", "assets/food/near.svg"],
+      ["rain", "Rain", "assets/food/rain.svg"],
+    ];
+    const kchip = ([val, label, src]) => `<button class="chip ${kind === val ? "on" : ""}" aria-pressed="${kind === val ? "true" : "false"}" aria-label="${val === "safe" ? "Ask about egg and dairy" : esc(label)}" onclick="A.eatSet('kind','${val}')">${src ? svgImg(src, 16, "fico") : ""}<span>${esc(label)}</span></button>`;
+    const parkLabel = parkF === "dca" ? "California Adventure" : parkF === "disneyland" ? "Disneyland" : parkF === "all" ? "All parks" : "";
+    const fopt = (on, label, val) => `<button class="chip ${on ? "on" : ""}" aria-pressed="${on ? "true" : "false"}" onclick="A.eatSet('park','${val}')">${esc(label)}</button>`;
+    const sheet = eatSheet ? `<div class="eatsheet" role="dialog" aria-label="Food filters">
+      <button class="ebg" onclick="A.eatFilters(false)" aria-label="Close filters"></button>
+      <div class="esheet">
+        <div class="ehead"><h2>Filters</h2><button class="x" onclick="A.eatFilters(false)" aria-label="Close">×</button></div>
+        <p class="eyebrow">Park</p>
+        <div class="chips">${fopt(parkF === "today", "Today's parks", "auto")}${fopt(parkF === "disneyland", "Disneyland", "disneyland")}${fopt(parkF === "dca", "California Adventure", "dca")}${fopt(parkF === "all", "All parks", "all")}</div>
+        <p class="eyebrow">Day</p>
+        <p class="hint">${esc(dateLabel())}. This plan is one day.</p>
+      </div>
+    </div>` : "";
     return `<div class="eat">
       <p class="hint">Prices and names are copied from the posts. Menus change. ${esc(window.DDK.FOOD_CONFIRM)}</p>
-      <div class="chips" role="group" aria-label="Park">${chip(parkF === parkNow && local.eatPark !== "all" && local.eatPark !== "dca" && local.eatPark !== "disneyland", "Today", "park", "auto")}${chip(parkF === "all", "All parks", "park", "all")}${chip(parkF === "dca" && local.eatPark === "dca", "California Adventure", "park", "dca")}${chip(parkF === "disneyland" && local.eatPark === "disneyland", "Disneyland", "park", "disneyland")}</div>
-      <div class="chips" role="group" aria-label="Day">${chip(dayF === dayNow && local.eatDay !== "all" && local.eatDay !== "fri" && local.eatDay !== "sat", "This day", "day", "auto")}${chip(dayF === "all", "All days", "day", "all")}${chip(dayF === "fri" && local.eatDay === "fri", "Friday", "day", "fri")}${chip(dayF === "sat" && local.eatDay === "sat", "Saturday", "day", "sat")}</div>
-      <div class="chips" role="group" aria-label="Kind">${chip(kind === "all", "All", "kind", "all")}${chip(kind === "kids", "Kids", "kind", "kids")}${chip(kind === "coffee", "Coffee", "kind", "coffee")}${chip(kind === "snack", "Snacks", "kind", "snack")}${chip(kind === "safe", "Ask about egg and dairy", "kind", "safe")}${chip(kind === "near", "Near the next stop", "kind", "near")}${chip(kind === "rain", "Rain", "kind", "rain")}</div>
       ${sug.length ? `<h2 class="sec">Suggested</h2>${sug.join("")}` : ""}
+      <div class="eatbar">
+        <div class="chips kindrow" role="group" aria-label="Kind">${kinds.map(kchip).join("")}</div>
+        <button class="filterbtn ${parkLabel ? "on" : ""}" aria-expanded="${eatSheet ? "true" : "false"}" aria-haspopup="dialog" onclick="A.eatFilters(true)">Filters${parkLabel ? " · " + esc(parkLabel) : ""}</button>
+      </div>
       <h2 class="sec">Places</h2>
-      ${cards || `<p class="hint">${esc(empty)}</p>`}
+      ${cards || emptyState("eat-empty", "Nothing on this list matches those filters.")}
+      ${sheet}
     </div>`;
   }
 
@@ -950,9 +1032,9 @@
   }
   function shortTitle(t) { let x = String(t).split(/[:(]/)[0].replace(/^Book next Lightning Lane/i, "Lightning Lane").trim(); if (x.length > 30) x = x.slice(0, 29).replace(/\s+\S*$/, "") + "…"; return x; }
   function pinHtml(item, n, st, i) {
-    const badge = st === "done" ? "✓" : n != null ? n : "+";
+    const badge = st === "done" ? badgeImg("check", 10) : n != null ? n : "+";
     const label = st === "ghost" ? "" : `<small>${esc(shortTitle(item.title))}</small>`;
-    return `<div class="pr" style="--i:${i}"><span class="shd"></span><div class="pin ${st}"><span class="ring"></span><span class="body"></span><span class="gloss"></span><span class="ph" style="background:${D.LANDS[item.land].color}"><i>${iconOf(item)}</i></span><b>${badge}</b>${label}</div></div>`;
+    return `<div class="pr" style="--i:${i}"><div class="pin ${st}"><img class="shell" src="assets/map/pin.svg" alt="">${kindImg(item, 18)}<b>${badge}</b>${label}</div></div>`;
   }
   function setBase(mode, animate) {
     if (!map || !BASES[mode] || (mode === baseMode && animate)) return;
@@ -979,7 +1061,7 @@
     const sel = local.mapSel === id;
     const sig = [n, st, sel].join("|");
     const ghost = st === "ghost";
-    const icon = () => L.divIcon({ className: "pinwrap" + (sel ? " sel" : "") + (ghost ? " ghost" : ""), html: pinHtml(item, n, st, i), iconSize: ghost ? [30, 30] : [46, 52], iconAnchor: ghost ? [15, 15] : [23, 50] });
+    const icon = () => L.divIcon({ className: "pinwrap" + (sel ? " sel" : "") + (ghost ? " ghost" : ""), html: pinHtml(item, n, st, i), iconSize: [46, 52], iconAnchor: [23, 50] });
     const p = pins[id];
     if (!p) {
       const m = L.marker(D.GEO[id], { icon: icon(), zIndexOffset: zOf(st, sel), keyboard: false });
@@ -998,7 +1080,7 @@
       meLayer.clearLayers();
       L.circle(e.latlng, { radius: Math.min(e.accuracy, 60), color: "#5aa9ff", weight: 1, opacity: .35, fillOpacity: .08, interactive: false }).addTo(meLayer);
       if (heading == null && e.heading != null && !isNaN(e.heading) && e.speed > 0.7) setHeading(e.heading, true); // walking: GPS direction until the compass is on
-      L.marker(e.latlng, { icon: L.divIcon({ className: "me" + (heading != null ? " hd" : ""), html: `<b style="transform:rotate(${shown || 0}deg)"></b><i></i>`, iconSize: [18, 18], iconAnchor: [9, 9] }), interactive: false, zIndexOffset: 1200 }).addTo(meLayer);
+      L.marker(e.latlng, { icon: L.divIcon({ className: "me" + (heading != null ? " hd" : ""), html: `<b style="transform:rotate(${shown || 0}deg)"><img src="assets/map/heading.svg" alt=""></b><i></i>`, iconSize: [18, 18], iconAnchor: [9, 9] }), interactive: false, zIndexOffset: 1200 }).addTo(meLayer);
       if (!locFirst || locFly) { locFirst = true; if (local.me || !SYNC_ON) mapMsg = ""; if (locFly) { locFly = false; map.flyTo(e.latlng, Math.max(map.getZoom(), 17), { duration: .8 }); } render(); }
       pushPos();
     });
@@ -1029,12 +1111,12 @@
     if (compassOn) return;
     if (!window.DeviceOrientationEvent) { compassMsg = "This phone does not share its compass with web pages."; render(); return; }
     if (!compassListening) { compassListening = true; window.addEventListener("deviceorientationabsolute", onOrient); window.addEventListener("deviceorientation", onOrient); }
-    const wait = () => setTimeout(() => { if (!compassOn) { compassMsg = "No compass reading yet. Move the phone in a figure eight, then tap the button again."; render(); } }, 3000);
+    const wait = () => setTimeout(() => { if (!compassOn) { compassMsg = "No compass reading yet. Move the phone in a figure eight, then tap the location button again."; render(); } }, 3000);
     if (typeof DeviceOrientationEvent.requestPermission === "function") {
       DeviceOrientationEvent.requestPermission().then(st => {
         if (st === "granted") wait();
-        else { compassMsg = "Direction is blocked. Close Safari completely, open this page again, tap the button and choose Allow."; render(); }
-      }).catch(() => { compassMsg = "Tap the button again and choose Allow."; render(); });
+        else { compassMsg = "Direction is blocked. Close Safari completely, open this page again, tap the location button, and choose Allow."; render(); }
+      }).catch(() => { compassMsg = "Tap the location button again and choose Allow."; render(); });
     } else wait();
   }
   function focusPin(id) {
@@ -1160,7 +1242,7 @@
     sh.innerHTML = !sel ? `<div class="strip"><span><b>${rows.length}</b> stops</span><span><b>${walk}</b> min walking</span><span>Tap a pin</span></div>
         ${SYNC_ON ? `<div class="mehost">${local.me && D.PEOPLE[local.me] ? `<span>Sharing as <b>${esc(D.PEOPLE[local.me].name)}</b></span>` : `<span>Share your spot with the group</span>`}${who}</div>` : ""}
         ${mapMsg ? `<p class="hint">${esc(mapMsg)}</p>` : ""}
-        ${!compassOn ? `<button class="btn primary dirbtn" onclick="A.compass()">Show which way I'm facing</button>` : ""}${compassMsg ? `<p class="hint">${esc(compassMsg)}</p>` : ""}`
+        ${compassMsg ? `<p class="hint">${esc(compassMsg)}</p>` : ""}`
       : row ? sheetRow(R, row, ITEMS[sel], curId) : sheetGhost(R, ITEMS[sel]);
   }
 

@@ -1,0 +1,10 @@
+ts	phase	decision	why	evidence	result
+2026-12-02T00:32:10Z	frame	Based the branch on cursor/photo-avatars-birthdays-ba5f	That branch is two commits ahead of main and not merged	git log origin/main..origin/cursor/photo-avatars-birthdays-ba5f	open
+2026-12-02T00:32:10Z	assets	Use the lantern files as img tags, not inlined SVG	Outline icons are already parchment and fill icons are already gold, so currentColor through img is unnecessary	ASSET-NOTES.md lines 34-39	open
+2026-12-02T00:32:10Z	assets	Kept the designer PNGs as shipped	Largest UI PNG is about 300KB at 1125px and splash files are the same range	/tmp/ddp-assets size listing	open
+2026-12-02T00:36:43Z	map	Raised the closed map sheet so it sits above the tab bar	The first offset put the pill under the tabs, so the stops line was hidden	/opt/cursor/artifacts/lantern-ui/map.png	pill gap 15px
+2026-12-02T00:36:43Z	eat	Pointed empty states at eat-empty, stops-empty, and swap-empty	The first names omitted -empty and the browser 404ed	tests/smoke.py empty food check	tests green
+2026-12-02T00:36:43Z	eat	Day in the filter sheet is this visit or all parks, plus the date	Food data has no per-day field, and eatSet park values already mean today, one park, or all	app.js renderEat	open
+2026-12-02T00:36:43Z	verify	Smoke test passed 112 of 112, including the new chrome checks	The predicate includes smoke.py	python3 tests/smoke.py	tests green
+2026-12-02T00:38:57Z	review	Compass errors name the location button, and Day in Filters is the visit date	The old copy told people to tap a heading button that is gone, and All parks was sitting under Day	app.js startCompass and renderEat	tests green
+2026-12-02T00:38:57Z	verify	Smoke test passed 113 of 113 after the pill check	The closed map must sit above the tab bar	python3 tests/smoke.py	tests green

@@ -17,10 +17,57 @@
     nap: { on: false, start: T(12, 30), length: 60 },
     lunch: T(11, 30), dinner: T(17, 30),
     mustDo: [],
-    occasion: { type: "none", forId: "all", label: "" },
+    occasion: { type: "none", forId: "all", forIds: [], label: "" },
   });
 
   K.estimateInches = age => HEIGHT_BY_AGE[Math.max(0, Math.min(HEIGHT_BY_AGE.length - 1, age == null ? 8 : age))];
+
+  /* A photo is a small JPEG the phone made. Anything else is dropped, so a shared plan cannot carry a script or a huge file. */
+  K.cleanPhoto = s => (typeof s === "string" && s.length <= 40 * 1024 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(s) ? s : "");
+  K.cleanBirthday = s => (typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "");
+  /* forIds wins when it names someone. An older saved plan has only forId. */
+  K.birthdayIds = (oc, people) => {
+    const known = id => typeof id === "string" && id !== "all" && people && people[id];
+    if (oc && Array.isArray(oc.forIds) && oc.forIds.some(known)) return oc.forIds.filter(known);
+    if (oc && known(oc.forId)) return [oc.forId];
+    return [];
+  };
+  K.birthdayPhrase = names => {
+    names = (names || []).filter(Boolean);
+    if (names.length === 1) return names[0] + "'s birthday";
+    if (names.length === 2) return names[0] + " & " + names[1] + "'s birthdays";
+    if (names.length > 2) return names.slice(0, -1).join(", ") + " & " + names[names.length - 1] + "'s birthdays";
+    return "Birthday";
+  };
+  /* Center-crop to a square, shrink to about 256px, and keep the JPEG data URL under 40KB. */
+  K.fitPhoto = file => new Promise((resolve, reject) => {
+    if (!file || (file.type && file.type.indexOf("image/") !== 0)) { reject(new Error("Choose a photo.")); return; }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+      const side = Math.min(w, h);
+      const sx = (w - side) / 2, sy = (h - side) / 2;
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      let px = 256, data = "";
+      while (px >= 96) {
+        canvas.width = px; canvas.height = px;
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, px, px);
+        let q = 0.82;
+        data = canvas.toDataURL("image/jpeg", q);
+        while (data.length > 40 * 1024 && q > 0.4) { q = Math.round((q - 0.08) * 100) / 100; data = canvas.toDataURL("image/jpeg", q); }
+        if (K.cleanPhoto(data)) break;
+        px = Math.round(px * 0.75);
+        data = "";
+      }
+      URL.revokeObjectURL(url);
+      if (!K.cleanPhoto(data)) reject(new Error("That photo is too large to save."));
+      else resolve(data);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("That photo could not be read.")); };
+    img.src = url;
+  });
 
   /* Stops a saved or shared profile from carrying anything the app cannot safely run. Person ids end up inside page code, so they must look like p1, p2, p3. */
   K.checkProfile = function (p) {
@@ -35,7 +82,17 @@
         if (seen[x.id]) throw new Error("Two people in the saved answers share an id.");
         seen[x.id] = 1;
       }
+      if (x.photo != null && typeof x.photo !== "string") throw new Error("The saved answers could not be read.");
+      if (x.birthday != null && typeof x.birthday !== "string") throw new Error("The saved answers could not be read.");
+      if (!K.cleanPhoto(x.photo)) delete x.photo;
+      if (!K.cleanBirthday(x.birthday)) delete x.birthday;
     });
+    if (p.occasion != null) {
+      if (typeof p.occasion !== "object" || Array.isArray(p.occasion)) throw new Error("The saved answers could not be read.");
+      if (p.occasion.forIds != null && !Array.isArray(p.occasion.forIds)) delete p.occasion.forIds;
+      if (Array.isArray(p.occasion.forIds)) p.occasion.forIds = p.occasion.forIds.filter(id => typeof id === "string" && /^p\d+$/.test(id));
+      if (p.occasion.forId != null && typeof p.occasion.forId !== "string") delete p.occasion.forId;
+    }
     // park: where the day starts. hop.to: the second park, or "" for one park all day. hop.at: minutes from midnight, or null to let the planner choose.
     const isPark = k => typeof k === "string" && Object.prototype.hasOwnProperty.call(PARKS, k); // not "constructor" or "__proto__"
     if (p.park != null && !isPark(p.park)) throw new Error("The saved answers name a park this planner does not have.");
@@ -112,8 +169,12 @@
       const name = p.name.trim();
       let short = name[0].toUpperCase(); if (used[short]) short = name.slice(0, 2); used[short] = 1;
       const allergies = Array.isArray(p.allergies) ? p.allergies.filter(a => a === "egg" || a === "dairy") : [];
+      const photo = K.cleanPhoto(p.photo);
+      const birthday = K.cleanBirthday(p.birthday);
+      if (photo) p.photo = photo; else delete p.photo;
+      if (birthday) p.birthday = birthday; else delete p.birthday;
       PEOPLE[id] = { name, short, color: PALETTE[i % PALETTE.length], role: p.kid ? "kid" : "adult",
-        age: p.kid ? p.age : null, inches: p.kid ? (p.inches || K.estimateInches(p.age)) : (p.inches || 66), estimated: p.kid && !p.inches, allergies };
+        age: p.kid ? p.age : null, inches: p.kid ? (p.inches || K.estimateInches(p.age)) : (p.inches || 66), estimated: p.kid && !p.inches, allergies, photo, birthday };
     });
     const ADULTS = ALL.filter(id => PEOPLE[id].role === "adult");
     const KIDS = ALL.filter(id => PEOPLE[id].role === "kid");
@@ -123,10 +184,13 @@
 
     /* ---- occasion ---- */
     const oc = P.occasion || { type: "none" };
-    const ocName = oc.forId && oc.forId !== "all" && PEOPLE[oc.forId] ? PEOPLE[oc.forId].name : "";
+    const bIds = oc.type === "birthday" ? ALL.filter(id => K.birthdayIds(oc, PEOPLE).indexOf(id) >= 0) : [];
+    const bNames = bIds.map(id => PEOPLE[id].name);
+    const ocName = bNames.join(" & ");
     const OCC = oc.type === "none" ? null : (() => {
-      const o = { birthday: ["Birthday", ocName ? `${ocName}'s birthday` : "Birthday"], anniversary: ["Anniversary", "Anniversary"], first: ["First-visit", "First visit"], other: ["Celebration", (oc.label || "").trim() || "Celebrating"] }[oc.type] || ["Celebration", "Celebrating"];
-      return { kind: oc.type, word: o[0], tag: o[1], who: ocName, label: (oc.label || "").trim() };
+      const phrase = oc.type === "birthday" ? K.birthdayPhrase(bNames) : "";
+      const o = { birthday: ["Birthday", phrase], anniversary: ["Anniversary", "Anniversary"], first: ["First-visit", "First visit"], other: ["Celebration", (oc.label || "").trim() || "Celebrating"] }[oc.type] || ["Celebration", "Celebrating"];
+      return { kind: oc.type, word: o[0], tag: o[1], who: ocName, ids: bIds, label: (oc.label || "").trim() };
     })();
 
     /* ---- catalog for this group: only the parks in today's plan ---- */
@@ -164,7 +228,7 @@
     }
     let occTask = null, occTreat = null;
     if (OCC) {
-      occTask = { id: "occasion", kind: "task", title: `${OCC.kind === "birthday" ? (OCC.who ? OCC.who + "'s birthday" : "Birthday") : OCC.kind === "anniversary" ? "Anniversary" : OCC.kind === "first" ? "First-visit" : "Celebration"} button at ${F1.button.where}`,
+      occTask = { id: "occasion", kind: "task", title: `${OCC.kind === "birthday" ? OCC.tag : OCC.kind === "anniversary" ? "Anniversary" : OCC.kind === "first" ? "First-visit" : "Celebration"} button at ${F1.button.where}`,
         land: F1.button.land, dur: 6, priority: 5, who: ALL.slice(), icon: "🎉", occasion: OCC.tag,
         note: F1.button.note + (OCC.label && OCC.kind === "other" ? `Tell them: ${OCC.label}.` : ""), link: GR };
       occTreat = { id: "treat", kind: "treat", title: `${OCC.word} treat`, land: F1.treat.land, dur: 20, priority: 4, who: ALL.slice(), icon: "🧁", occasion: OCC.tag,
