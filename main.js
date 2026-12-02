@@ -17,7 +17,7 @@
   function readProfile() { try { const p = JSON.parse(get("dd-profile") || "null"); return p && p.v === 1 ? p : null; } catch (e) { return null; } }
 
   function loadApp() {
-    return new Promise((ok, fail) => { const s = document.createElement("script"); s.src = "app.js?v=8"; s.onload = ok; s.onerror = () => fail(new Error("app.js did not load")); document.body.appendChild(s); });
+    return new Promise((ok, fail) => { const s = document.createElement("script"); s.src = "app.js?v=10"; s.onload = ok; s.onerror = () => fail(new Error("app.js did not load")); document.body.appendChild(s); });
   }
 
   function showNote(title, body, retry) {

@@ -3,7 +3,7 @@
   const D = window.DD; // built from the setup answers by main.js (planner.js)
   const DAY = D.DAY;
   const CFG = window.DD_CONFIG || {};
-  const W = window.DDWait || { get: () => null, standby: () => null, init() { }, refresh() { } }; // live waits (waits.js); the planner works without them
+  const W = window.DDWait || { get: () => null, standby: () => null, unavailable: () => "", init() { }, refresh() { } }; // live waits (waits.js); the planner works without them
   /* Optional group sharing. Off unless a Supabase URL and publishable key are set (config.js or the Settings tab). */
   const SB = (() => {
     let own = {}; try { own = JSON.parse(localStorage.getItem("dd-sync") || "{}"); } catch (e) { }
@@ -11,7 +11,7 @@
     return { url: (own.url || c.url || "").replace(/\/+$/, ""), key: own.key || c.key || "", slug: own.slug || "" };
   })();
   const SYNC_ON = !!(SB.url && SB.key && SB.slug);
-  const APP_VERSION = "2026.11.04";
+  const APP_VERSION = "2026.12.02";
   const FBC = (window.DD_CONFIG && window.DD_CONFIG.feedback) || {};
   const FB = { url: String(FBC.url || "").trim().replace(/\/+$/, ""), key: String(FBC.key || "").trim() };
   const FB_ON = /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(FB.url) && FB.key.length > 20; // empty url hides the button
@@ -23,7 +23,7 @@
   /* ---------- state ---------- */
   const blank = () => ({
     statuses: {}, doneAt: {}, who: {}, pinned: {}, saved: {}, mealPick: {}, order: D.PLAN.map(p => p.id), prefs: { ...D.DEFAULT_PREFS, heights: {} },
-    holdUntil: null, llReturn: {}, profile: D.PROFILE, updatedAt: null,
+    holdUntil: null, llReturn: {}, llBookedAt: {}, profile: D.PROFILE, updatedAt: null,
   });
   let state = blank();
   let local = { nowOverride: null, tab: "now", remoteAt: null, syncStatus: SYNC_ON ? "…" : "this phone", base: CFG.disneyMapTiles === false ? "street" : "park", eatPark: "auto", eatKind: "all", calvinSafe: false };
@@ -47,7 +47,8 @@
     const pf = o.prefs && typeof o.prefs === "object" ? o.prefs : {};
     out.prefs = { ...D.DEFAULT_PREFS, ...pf, heights: pf.heights && typeof pf.heights === "object" ? pf.heights : {} };
     const dep = Number(out.prefs.departure); out.prefs.departure = isFinite(dep) && dep > 0 ? dep : D.DEFAULT_PREFS.departure;
-    ["statuses", "doneAt", "who", "pinned", "llReturn", "saved"].forEach(k => { if (!out[k] || typeof out[k] !== "object" || Array.isArray(out[k])) out[k] = {}; });
+    ["statuses", "doneAt", "who", "pinned", "llReturn", "llBookedAt", "saved"].forEach(k => { if (!out[k] || typeof out[k] !== "object" || Array.isArray(out[k])) out[k] = {}; });
+    Object.keys(out.llBookedAt).forEach(id => { if (!/^[A-Za-z0-9_-]+$/.test(id) || typeof out.llBookedAt[id] !== "string") delete out.llBookedAt[id]; });
     const kept = {}; Object.keys(out.saved).forEach(id => { if (out.saved[id] === true && /^[A-Za-z0-9_-]+$/.test(id)) kept[id] = true; }); out.saved = kept;
     const mp = o.mealPick && typeof o.mealPick === "object" && !Array.isArray(o.mealPick) ? o.mealPick : {};
     out.mealPick = {};
@@ -69,6 +70,9 @@
   /* ---------- people / heights ---------- */
   const inches = p => (state.prefs.heights && state.prefs.heights[p]) || D.PEOPLE[p].inches;
   let photoNote = "";
+  let wakeLock = null;
+  let ticketRows = [];
+  let ticketNote = "";
   function profileLists() {
     const lists = [];
     const push = prof => { if (prof && Array.isArray(prof.people) && lists.indexOf(prof.people) < 0) lists.push(prof.people); };
@@ -158,17 +162,28 @@
     const active = order.filter(id => state.statuses[id] !== "skipped" && !(id === "nap" && !state.prefs.napOn));
     const done = active.filter(id => state.statuses[id] === "done");
     let dropped = new Set();
-    let result;
+    let kept = active.slice();
+    let catalog;
     for (let guard = 0; guard < 40; guard++) {
-      result = run(place(active.filter(id => !dropped.has(id)), nowM), nowM);
-      const exit = result.rows.find(r => r.id === "exit");
+      kept = place(active.filter(id => !dropped.has(id)), nowM);
+      catalog = run(kept, nowM, false);
+      const exit = catalog.rows.find(r => r.id === "exit");
       const over = exit && exit.start > state.prefs.departure + 10;
       if (!over) break;
-      const cands = result.rows.filter(r => !r.done && !ITEMS[r.id].lock && !state.pinned[r.id] && ITEMS[r.id].kind !== "task")
+      const cands = catalog.rows.filter(r => !r.done && !ITEMS[r.id].lock && !state.pinned[r.id] && ITEMS[r.id].kind !== "task")
         .sort((a, b) => effPriority(ITEMS[a.id]) - effPriority(ITEMS[b.id]) || b.dur - a.dur);
       if (!cands.length) break;
       dropped.add(cands[0].id);
     }
+    const result = run(kept, nowM, true);
+    const byCat = {};
+    (catalog ? catalog.rows : []).forEach(r => { byCat[r.id] = r; });
+    result.rows.forEach(r => {
+      const c = byCat[r.id];
+      if (c && !r.done && r.end > c.end + 10) r.slipped = Math.round(r.end - c.end);
+    });
+    const liveExit = result.rows.find(r => r.id === "exit");
+    result.lateExit = !!(liveExit && liveExit.end > state.prefs.departure + 10);
     result.dropped = [...dropped];
     // On a hopping day, a stop in the other park's part of the day (a Lightning Lane return window can put one there) is flagged, since getting to it means walking across and back.
     crossing = new Set();
@@ -195,7 +210,7 @@
     const auto = books.filter((id, i) => i > 0 && pending(id));
     let base = ids.filter(id => !rides.includes(id) && !auto.includes(id));
     const insertAt = (id, at, overMeals) => {
-      const r = run(base, nowM);
+      const r = run(base, nowM, false);
       // Before the first stop that starts at or after the window. Rides may also go just before a meal (that never splits it); before 2026-11-06 they skipped meals, so a window between the last ride and dinner landed after dinner and was missed.
       const row = r.rows.find(x => !x.done && x.id !== "exit" && (overMeals ? ITEMS[x.id].kind !== "travel" : ITEMS[x.id].kind !== "travel" && ITEMS[x.id].kind !== "task") && x.start >= at);
       const i = row ? base.indexOf(row.id) : base.indexOf("exit");
@@ -203,7 +218,7 @@
     };
     rides.forEach(id => insertAt(id, winOf(id)[0] - 5));
     auto.forEach(id => {
-      const n = books.indexOf(id); const prev = books[n - 1]; const r = run(base, nowM);
+      const n = books.indexOf(id); const prev = books[n - 1]; const r = run(base, nowM, false);
       const prevRow = r.rows.find(x => x.id === prev);
       const prevAt = prevRow ? prevRow.start : (state.doneAt[prev] || nowM);
       const ride = rides[n - 1]; const rideRow = ride && r.rows.find(x => x.id === ride); // the ride that booking opened; scanning in frees the next booking
@@ -212,7 +227,7 @@
     });
     return base;
   }
-  function run(ids, nowM) {
+  function run(ids, nowM, useLive) {
     const rows = []; const missed = [];
     let t = 0, curLand = D.START_LAND || "car"; // the first park's gate
     // done items keep their recorded times
@@ -247,7 +262,7 @@
         start = Math.max(earliest, win[0]);
         if (start > win[1]) { missed.push(id); continue; }
       } else start = earliest;
-      dur = liveDur(item, start, nowM, dur); // real line instead of the catalog estimate, for stops starting in the next 2 hours
+      if (useLive !== false) dur = liveDur(item, start, nowM, dur); // real line instead of the catalog estimate, for stops starting in the next 2 hours
       // Look-ahead: would this flexible item make us miss a show we could catch right now?
       if (!item.lock && !item.times && item.fixedAt == null) {
         const nxt = queue.slice(0, 3).find(q => ITEMS[q].times);
@@ -419,6 +434,50 @@
     },
     pref(k, v) { state.prefs[k] = k === "departure" ? +v : v; commit(); },
     llReturn(id, v) { state.llReturn[id] = v; commit(); },
+    llSave(id) {
+      const win = document.getElementById("llwin-" + id);
+      const bk = document.getElementById("llbook-" + id);
+      if (win) state.llReturn[id] = win.value.trim();
+      if (bk) { const t = bk.value.trim(); if (t) state.llBookedAt[id] = t; else delete state.llBookedAt[id]; }
+      commit();
+    },
+    dismissNudge(key) { local[key] = Date.now(); persistLocal(); render(); },
+    askNotify() {
+      if (!("Notification" in window) || !Notification.requestPermission) { local.noteMsg = "This phone does not show web notifications. Banners still appear while the planner is open."; persistLocal(); render(); return; }
+      Notification.requestPermission().then(p => {
+        local.noteMsg = p === "granted" ? "Notifications are on while this app is open. A closed Home Screen app will not wake up." : "Notifications stay off. Banners still appear while the planner is open.";
+        persistLocal(); render();
+      }).catch(() => { });
+    },
+    services() { local.services = local.services === false; persistLocal(); render(); },
+    ticketClose() { const el = document.getElementById("qrfull"); if (el) el.remove(); if (wakeLock) { wakeLock.release().catch(() => { }); wakeLock = null; } },
+    ticketFile(id, input) {
+      const file = input.files && input.files[0];
+      input.value = "";
+      if (!file || !window.DDTickets) { ticketNote = "This phone cannot store the picture."; render(); return; }
+      DDTickets.put(id, D.PEOPLE[id] ? D.PEOPLE[id].name : id, file).then(() => {
+        if (ticketUrls[id]) { URL.revokeObjectURL(ticketUrls[id]); delete ticketUrls[id]; }
+        ticketLoaded = true;
+        return loadTickets();
+      }).catch(ex => { ticketNote = (ex && ex.message) || "That picture could not be saved on this phone."; render(); });
+    },
+    ticketShow(id) {
+      const shot = ticketRows.find(r => r.id === id);
+      if (!shot) return;
+      const url = ticketUrl(shot);
+      let el = document.getElementById("qrfull");
+      if (!el) { el = document.createElement("div"); el.id = "qrfull"; document.body.appendChild(el); }
+      el.innerHTML = `<button class="x" type="button" onclick="A.ticketClose()" aria-label="Close">×</button><img alt="Ticket QR for ${esc(D.PEOPLE[id] ? D.PEOPLE[id].name : "this person")}" src="${url}"><p>Turn the screen brightness all the way up. On an iPhone, swipe down from the top right corner and drag the brightness slider. The planner cannot change brightness itself.</p>`;
+      if (navigator.wakeLock && navigator.wakeLock.request) navigator.wakeLock.request("screen").then(l => { wakeLock = l; }).catch(() => { });
+    },
+    ticketDrop(id) {
+      if (!window.DDTickets) return;
+      DDTickets.remove(id).then(() => {
+        if (ticketUrls[id]) { URL.revokeObjectURL(ticketUrls[id]); delete ticketUrls[id]; }
+        ticketRows = ticketRows.filter(r => r.id !== id);
+        render();
+      }).catch(() => { });
+    },
     height(id, v) { state.prefs.heights = { ...(state.prefs.heights || {}), [id]: +v }; commit(); },
     pickPhoto(id) {
       if (!D.PEOPLE[id]) return;
@@ -617,6 +676,7 @@
     else if (item.ll === "book") t.push(`<span class="tag ll">${badgeImg("ll", 14)}Book Lightning Lane</span>`);
     if (row && crossing.has(row.id)) t.push(`<span class="tag">In ${esc(parkShort(row.id))}, walk across</span>`);
     if (needsSwitch(item)) t.push(`<span class="tag">${badgeImg("switch", 14)}Rider Switch</span>`);
+    if (row && row.slipped) t.push(`<span class="tag risk">About ${row.slipped} min longer</span>`);
     if (item.minInches) t.push(`<span class="tag">${item.minInches}"+</span>`);
     if (item.occasion) t.push(`<span class="tag bd">${esc(item.occasion)}</span>`);
     return t.join("");
@@ -705,6 +765,58 @@
     heartOn: `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 19.5s-7.5-4.5-7.5-9.5A4 4 0 0 1 12 8a4 4 0 0 1 7.5 2c0 5-7.5 9.5-7.5 9.5z"/></svg>`,
     filter: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7.5h3M12 7.5h8M4 16.5h8M17 16.5h3"/><circle cx="9.5" cy="7.5" r="2.5"/><circle cx="14.5" cy="16.5" r="2.5"/></svg>`,
   };
+  function leaveBy(row, item) {
+    if (!item.times || row.slot == null || row.done) return "";
+    return `<p class="leaveby">Leave by ${fmt(Math.max(0, row.start - (row.walk || 0)))} to be there for ${fmt(row.slot)}.</p>`;
+  }
+  function partyPeople() {
+    return D.ALL.map(id => Object.assign({ id }, D.PEOPLE[id], { inches: inches(id), estimated: !!(D.PEOPLE[id].estimated && !(state.prefs.heights && state.prefs.heights[id])) }));
+  }
+  function partyNote(item) {
+    if (!window.DDParty || !item || item.kind !== "ride") return "";
+    const plan = DDParty.ridePlan(item, partyPeople());
+    const bits = [plan.conflict].concat(plan.lines).filter(Boolean);
+    if (!bits.length) return "";
+    if (!plan.conflict && !plan.tooShort.length && !plan.withInches) return `<p class="hint">${esc(bits[0])}</p>`;
+    return `<div class="notice"><b>Rider Switch.</b> ${esc(bits.join(" "))}</div>`;
+  }
+  function llForm(row, item) {
+    if (!item || item.ll !== true || row.done) return "";
+    const id = aid(row.id);
+    return `<div class="llbox"><label>Return window<input id="llwin-${id}" value="${esc(state.llReturn[row.id] || "")}" placeholder="2:15-3:15"></label><label>Time you booked it<input id="llbook-${id}" value="${esc((state.llBookedAt && state.llBookedAt[row.id]) || "")}" placeholder="9:10 am"></label><button class="btn sm" type="button" onclick="A.llSave('${id}')">Save window</button></div>`;
+  }
+  function nextBookOpen() {
+    let best = null;
+    Object.keys(state.llReturn || {}).forEach(id => {
+      if (!ITEMS[id] || state.statuses[id] === "done" || state.statuses[id] === "skipped") return;
+      const win = parseWin(state.llReturn[id]);
+      const booked = parseWin(state.llBookedAt && state.llBookedAt[id]);
+      if (!win || !booked) return;
+      const byHour = booked[0] + 120;
+      const at = Math.min(win[0], byHour);
+      const via = at === byHour ? "hours" : "window";
+      if (!best || at < best.at) best = { at, via };
+    });
+    return best;
+  }
+  function llBanner() {
+    if (!D.MULTI) return "";
+    const open = nextBookOpen();
+    const nowM = now();
+    const ready = open && nowM >= open.at;
+    const when = !open
+      ? "Type the return window and the time you booked it on the ride. The next booking opens when you tap in, or 120 minutes after you booked, whichever comes first."
+      : open.via === "hours"
+        ? (ready ? "You can book the next Lightning Lane now." : "Next Lightning Lane booking opens at " + fmt(open.at) + ".")
+        : "You can book the next one when you tap in, as early as " + fmt(open.at) + ". Two hours after booking is later than that.";
+    return `<div class="notice ll" id="llbanner"><b>Open the Disneyland app to book next.</b> ${esc(when)} <a href="https://disneyland.disney.go.com/faq/lightning-lane-passes/booking-window/" target="_blank" rel="noopener">Disney's booking FAQ</a> says you can book the next one once you redeem a selection, or after 2 hours have passed since you made it.
+      <span class="actions"><a class="btn sm" href="https://disneyland.disney.go.com/guest-services/lightning-lane-passes/" target="_blank" rel="noopener">Lightning Lane page</a><a class="btn sm" href="disneyland://">Try the Disneyland app</a></span>
+      <span class="hint">Disney has not published a disneyland:// address. If that button does nothing, open the app from your home screen.</span></div>`;
+  }
+  function waitMiss() {
+    const t = W.unavailable ? W.unavailable() : "";
+    return t ? `<div class="notice" id="waitmiss">${esc(t)}. The plan is still using the usual ride lengths. <a href="https://themeparks.wiki" target="_blank" rel="noopener">ThemeParks.wiki</a></div>` : "";
+  }
   function actions(row, item) {
     const movable = !item.lock && !row.done;
     const extra = [
@@ -717,7 +829,7 @@
       ${row.done ? `<button class="btn" onclick="A.undo('${aid(row.id)}')">Undo</button>` :
         `<button class="btn primary" onclick="A.done('${aid(row.id)}')">Done</button>${row.id === "hop" ? "" : `<button class="btn" onclick="A.skip('${aid(row.id)}')">Skip</button>`}`}
       ${movable ? `<button class="btn" onclick="A.swapModal('${aid(row.id)}')">${ICON.swap}Swap</button>` : ""}
-      ${item.ll === true && !row.done ? `<button class="btn" onclick="var v=prompt('Lightning Lane return window, e.g. 2:15-3:15');if(v!=null)A.llReturn('${aid(row.id)}',v)">Return time</button>` : ""}
+      ${llForm(row, item)}
       ${D.GEO[row.id] ? `<button class="btn icon" onclick="A.findOnMap('${aid(row.id)}')" aria-label="Show on the map" title="Map">${ICON.pin}</button>` : ""}
     </div>${extra ? `<div class="actions">${extra}</div>` : ""}`;
   }
@@ -728,7 +840,9 @@
       <p class="sub"><span>${kindText(item)}${esc(placeName(item))} · ${row.dur} min${row.walk ? ` · ${row.walk} min walk` : ""}</span>${tags(row, item)}</p>
       ${waitNote(row, item)}
       <p class="note">${esc(item.note || "")}</p>
+      ${leaveBy(row, item)}
       ${whoChips(item, true)}
+      ${partyNote(item)}
       ${actions(row, item)}
     </article>`;
   }
@@ -737,12 +851,12 @@
     return `<div class="row ${row.done ? "done" : ""} ${opts.current ? "current" : ""}">
       <span class="t">${fmt(row.start)}${row.walk ? `<small>${row.walk} min walk</small>` : ""}</span>
       ${artTile(item, "thumb")}
-      <div><h3>${esc(item.title)}</h3><p class="sub"><span>${kindText(item)}${esc(placeName(item))} · ${row.dur} min</span>${tags(row, item)}</p>${waitNote(row, item)}</div>
+      <div><h3>${esc(item.title)}</h3><p class="sub"><span>${kindText(item)}${esc(placeName(item))} · ${row.dur} min</span>${tags(row, item)}</p>${leaveBy(row, item)}${item.kind === "ride" ? whoChips(item, false) : ""}${waitNote(row, item)}</div>
     </div>`;
   }
   function detail(row) {
     const item = ITEMS[row.id];
-    return `<div class="detail"><p class="note">${esc(item.note || "")}</p>${whoChips(item, !row.done)}${actions(row, item)}</div>`;
+    return `<div class="detail"><p class="note">${esc(item.note || "")}</p>${leaveBy(row, item)}${partyNote(item)}${actions(row, item)}</div>`;
   }
   const poolRow = (id, sub, btn) => `<div class="pool"><span>${esc(ITEMS[id].title)}${sub ? `<small>${sub}</small>` : ""}</span>${btn || ""}</div>`;
 
@@ -814,29 +928,102 @@
     if (!mine.length && !viva) return "";
     const row = s => {
       const times = (s.times || []).map(fmt).join(", ");
+      const first = (s.times || [])[0];
+      const leave = first != null ? ` Leave by ${fmt(first - (s.arriveEarly || 0))} for the first showing.` : "";
+      const from = s.source ? " Source: " + s.source + "." : "";
       const on = state.order.includes(s.id);
       const btn = on ? `<button class="btn sm" onclick="A.remove('${aid(s.id)}')">Remove</button>` : `<button class="btn sm" onclick="A.add('${aid(s.id)}')">Add</button>`;
-      return `<div class="pool"><span>${esc(s.title)}<small>${esc(times || "Time not listed")}</small></span>${btn}</div>`;
+      return `<div class="pool"><span>${esc(s.title)}<small>${esc((times || "Time not listed") + leave + from)}</small></span>${btn}</div>`;
     };
     return `<h2 class="sec">Holiday shows</h2>
       ${mine.length ? `<div class="group">${mine.map(row).join("")}</div>` : ""}
-      <p class="hint">Times are from fan posts and can change. Nothing here is added unless you tap Add. Check the Disneyland app that morning.</p>
+      <p class="hint">Each line names where the time came from. Nothing here is added unless you tap Add. Check the Disneyland app that morning.</p>
       ${viva ? `<p class="hint">Disney ¡Viva Navidad! Street Party is at California Adventure on Saturday and Sunday. It is listed here and not added to this plan.</p>` : ""}`;
+  }
+
+  function meters(a, b) {
+    const R = 6371000, rad = Math.PI / 180;
+    const dLat = (b[0] - a[0]) * rad, dLon = (b[1] - a[1]) * rad;
+    const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+  }
+  function nearestRest() {
+    if (!myPos || !D.PLACES) return null;
+    let best = null, bestM = Infinity;
+    D.PLACES.filter(p => p.kind === "restroom" && D.GEO[p.id]).forEach(p => {
+      const m = meters([myPos.lat, myPos.lon], D.GEO[p.id]);
+      if (m < bestM) { bestM = m; best = { p, m }; }
+    });
+    return best;
+  }
+  function nearestRestText() {
+    const hit = nearestRest();
+    if (!hit) return "Turn on location on the Map tab to see the nearest restroom. Pins are OpenStreetMap restrooms inside the parks.";
+    const dist = hit.m < 40 ? "You are next to it." : "About " + Math.round(hit.m) + " meters away.";
+    return "Closest restroom: " + hit.p.title + ". " + dist;
+  }
+  function snackLine(R) {
+    const land = focusLand(R);
+    const calvin = D.ALL.some(id => {
+      const a = new Set((D.PEOPLE[id] && D.PEOPLE[id].allergies) || []);
+      return a.has("egg") && a.has("dairy");
+    });
+    const need = groupAllergens();
+    const keys = need.length ? need : ["egg", "dairy"];
+    let best = null;
+    foodList().filter(f => (D.PARKS || []).includes(f.park)).forEach(f => (f.items || []).forEach(it => {
+      if (calvin) { if (!(window.DDK && DDK.safeForCalvin && DDK.safeForCalvin(it))) return; }
+      else if (!keys.every(k => it[k] === "unknown" || it[k] === "free")) return;
+      const w = walkMin(land, f.land);
+      const score = w == null ? 99 : w;
+      if (!best || score < best.score) best = { f, it, score };
+    }));
+    if (!best) return calvin
+      ? "No nearby item is on both of Disney's egg and milk lists. Ask a cast member."
+      : "No item in the notes is free of the egg and dairy warnings. Ask at a counter.";
+    const why = calvin ? "Disney lists it as free of egg and of milk. Still ask the cast member." : "The notes do not say it contains egg or dairy. Still ask the cast member.";
+    return best.it.name + " at " + best.f.place + (best.score < 99 ? ", about " + best.score + " min from the current stop" : "") + ". " + why;
+  }
+  const NUDGE_MS = 2 * 60 * 60 * 1000;
+  function nudgeDue(key) {
+    if (!local[key]) { local[key] = Date.now(); persistLocal(); return false; }
+    return Date.now() - local[key] >= NUDGE_MS;
+  }
+  function pingOnce(key, title, body) {
+    const mark = "ping" + key;
+    if (local[mark] === local[key]) return;
+    local[mark] = local[key];
+    persistLocal();
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    try { new Notification(title, { body }); } catch (e) { }
+  }
+  function nudges(R) {
+    if (!isTheDay() && local.nowOverride == null) return "";
+    const bits = [];
+    if (nudgeDue("nudgeRest")) {
+      pingOnce("nudgeRest", "Restroom break", "It has been about 2 hours.");
+      bits.push(`<div class="notice" id="nudge-rest"><b>Restroom break.</b> It has been about 2 hours. ${esc(nearestRestText())}<button type="button" onclick="A.dismissNudge('nudgeRest')">Not now</button></div>`);
+    }
+    if (nudgeDue("nudgeSnack")) {
+      pingOnce("nudgeSnack", "Snack", "Time for a snack that looks safer for the allergy notes.");
+      bits.push(`<div class="notice" id="nudge-snack"><b>Snack.</b> ${esc(snackLine(R))}<button type="button" onclick="A.dismissNudge('nudgeSnack')">Not now</button></div>`);
+    }
+    return bits.join("");
   }
 
   function renderNow(R) {
     const nowM = now();
     const pending = R.rows.filter(r => !r.done);
     const cur = pending[0]; const next = pending.slice(1, 5);
-    const nextLL = D.LL_ORDER.find(id => state.order.includes(id) && state.statuses[id] !== "done" && state.statuses[id] !== "skipped");
     const hold = state.holdUntil && state.holdUntil > nowM ? `<div class="notice late">Running late. Nothing starts before ${fmt(state.holdUntil)}.<button onclick="A.clearHold()">Back on track</button></div>` : "";
     const preview = !isTheDay() && local.nowOverride == null ? `<div class="notice">Preview of the plan. Live times start on ${esc(dateLabel())}.</div>` : local.nowOverride != null ? `<div class="notice">Pretend time: ${fmt(local.nowOverride)}<button onclick="A.setNow(null)">Use real time</button></div>` : "";
-    return `${preview}${hold}
+    const slip = R.lateExit ? `<div class="notice late" id="laterisk">Live lines push the day past ${fmt(state.prefs.departure)}. Nothing was rearranged. Skip or move a stop if you need to leave on time.</div>` : "";
+    return `${preview}${hold}${slip}${waitMiss()}${nudges(R)}
       ${suggestCard(R)}
       ${cur ? hero(cur) : emptyState("stops-empty", "All done. Drive safe.")}
       <div class="late"><span>Running late?</span><button class="btn" onclick="A.late(15)">+15 min</button><button class="btn" onclick="A.late(30)">+30</button><button class="btn" onclick="A.late(60)">+60</button></div>
       ${holidayBlock()}
-      ${D.MULTI && nextLL ? `<div class="notice ll">Lightning Lane: when you scan into the current one (or two hours after booking it), book whichever of these has the soonest window: <b>${D.LL_ORDER.filter(id => state.order.includes(id) && state.statuses[id] !== "done" && state.statuses[id] !== "skipped" && !state.llReturn[id]).map(id => esc(shortTitle(ITEMS[id].title))).join(", ")}</b>. Then type the window on that ride with Return time.</div>` : ""}
+      ${llBanner()}
       ${next.length ? `<div class="sechead"><h2 class="sec">Next</h2><button class="btn quiet sm" onclick="A.tab('day')">All ${R.rows.length}</button></div><div class="list">${next.map(r => `<div class="rowwrap" onclick="A.findOnMap('${aid(r.id)}')">${rowHtml(r)}</div>`).join("")}</div>` : ""}
       ${R.dropped.length ? `<h2 class="sec">Dropped to fit the day</h2><div class="group">${R.dropped.map(id => poolRow(id, "", `<button class="btn sm" onclick="A.pin('${aid(id)}')">Keep it</button>`)).join("")}</div>` : ""}
       ${R.missed.length ? `<h2 class="sec">No time slot left</h2><div class="group">${R.missed.map(id => poolRow(id)).join("")}</div>` : ""}
@@ -851,6 +1038,7 @@
     const done = R.rows.filter(r => r.done).sort((a, b) => a.start - b.start);
     const dayRow = r => `<div class="rowwrap ${local.openRow === r.id ? "open" : ""}" onclick="if(event.target.closest('.dx'))return;A.openRow('${aid(r.id)}')">${rowHtml(r, { current: r.id === curId })}<div class="dx" ${local.openRow === r.id ? "" : "hidden"}>${detail(r)}</div></div>`;
     return `<div class="daysum" aria-label="The day at a glance"><div><span>Stops</span><b>${R.rows.length}</b></div><div><span>Out of the park</span><b>${exit ? fmt(exit.end - 30) : "n/a"}</b></div><div><span>Home by</span><b>${exit ? fmt(exit.end + 60) : "n/a"}</b></div></div>
+      ${waitMiss()}
       ${done.length ? `<button class="donetoggle" onclick="A.toggleDone()" aria-expanded="${local.showDone ? "true" : "false"}"><span>${done.length} done</span><b>${local.showDone ? "Hide" : "Show"}</b></button>${local.showDone ? `<div class="list donelist">${done.map(dayRow).join("")}</div>` : ""}` : ""}
       <div class="list">${pending.map(dayRow).join("")}</div>
       <p class="hint">Tap a stop to open it. Add a stop with the + at the top.</p>
@@ -890,7 +1078,68 @@
       <h2 class="sec">Who can ride</h2>
       ${kids.length ? `<div class="group"><table class="rides"><tr><th>Ride</th>${kids.map(k => `<th>${esc(D.PEOPLE[k].name.slice(0, 7))}</th>`).join("")}</tr>
       ${rides.map(i => `<tr><td>${esc(i.title)}<small>${i.minInches ? i.minInches + " in minimum" : "Any height"}</small></td>${kids.map(k => cell(k, i)).join("")}</tr>`).join("")}</table></div>` : `<p class="hint">Nobody in this group has a height limit.</p>`}
-      <div class="notice"><b>Rider Switch.</b> The whole group walks up. One adult waits with anyone who is too short, the others ride, then the waiting adult rides straight away without queueing again. Ask at the ride entrance.</div>`;
+      <div class="notice"><b>Rider Switch.</b> The whole group walks up. One adult waits with anyone who is too short, the others ride, then the waiting adult rides straight away without queueing again. Ask at the ride entrance. Disney's page says at most two people from the waiting group ride next.</div>
+      ${charBlock()}
+      <h2 class="sec">Park tickets</h2>
+      <p class="hint">Take a screenshot of each ticket QR in the Disneyland app, then add it here. The picture stays on this phone. It is not shared with the group.</p>
+      <div class="actions"><button class="btn" type="button" onclick="A.tab('tickets')">Open tickets</button></div>`;
+  }
+
+  function charBlock() {
+    const label = D.CHAR_LABEL || {};
+    const groupOf = id => (D.CHAR_GROUP && D.CHAR_GROUP[id]) || (ITEMS[id] && ITEMS[id].group) || "";
+    const meets = D.PLAN.concat(D.BONUS).filter(i => i.kind === "meet" && groupOf(i.id) && groupOf(i.id) !== "marvel");
+    const src = (D.CHAR_SOURCES || []).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a>`).join(" · ");
+    const rows = ["classics", "princess", "frozen", "pixar"].map(g => {
+      const list = meets.filter(i => groupOf(i.id) === g);
+      if (!list.length) return "";
+      return `<h2 class="sec">${esc(label[g] || g)}</h2><div class="group">${list.map(i => {
+        const on = state.order.includes(i.id) && state.statuses[i.id] !== "skipped";
+        const btn = on ? `<button class="btn sm" type="button" onclick="A.remove('${aid(i.id)}')">Remove</button>` : `<button class="btn sm" type="button" onclick="A.add('${aid(i.id)}')">Add</button>`;
+        const when = i.window ? "Hours are on the Disney page linked from the stop." : "No time is stored here. Check the source.";
+        const faces = (window.DDK && DDK.CHAR_FACE) || {};
+        const face = faces[i.id];
+        const img = face ? face.src : "assets/characters/" + g + ".svg";
+        const credit = face ? " Photo from the Disney page for this meet." : "";
+        return `<div class="pool char"><img class="${face ? "face" : ""}" src="${esc(img)}" alt="" width="36" height="36"><span>${esc(i.title)}<small>${esc((D.LANDS[i.land] && D.LANDS[i.land].name) || "")}. ${esc(when)}${esc(credit)} Rain can cancel an outdoor meet.</small></span>${btn}</div>`;
+      }).join("")}</div>`;
+    }).join("");
+    return `<h2 class="sec">Characters</h2><p class="hint">Pick who you want to see, then tap Add. Marvel characters are not listed. Photos are crops from Disney's pages. A meet without a photo still uses a simple mark, because the official picture showed a guest or a cast member's face.</p>${rows}<p class="hint">Sources. ${src}</p>`;
+  }
+
+  const ticketUrls = {};
+  function ticketUrl(shot) {
+    if (!shot || !shot.blob) return "";
+    if (!ticketUrls[shot.id]) ticketUrls[shot.id] = URL.createObjectURL(shot.blob);
+    return ticketUrls[shot.id];
+  }
+  let ticketLoaded = false, ticketGen = 0;
+  function loadTickets() {
+    const gen = ++ticketGen;
+    return DDTickets.all().then(rows => {
+      if (gen !== ticketGen) return;
+      ticketRows = rows; ticketNote = "";
+      if (local.tab === "tickets") render();
+    }).catch(() => {
+      if (gen !== ticketGen) return;
+      ticketLoaded = false; ticketNote = "Tickets could not be read on this phone.";
+      if (local.tab === "tickets") render();
+    });
+  }
+  function renderTickets() {
+    if (!ticketLoaded && window.DDTickets) {
+      ticketLoaded = true;
+      loadTickets();
+    }
+    const cards = D.ALL.map(id => {
+      const shot = ticketRows.find(r => r.id === id);
+      const url = shot ? ticketUrl(shot) : "";
+      return `<div class="person"><div class="prow">${avatar(id, 40)}<div class="meta"><h3>${esc(D.PEOPLE[id].name)}</h3><small>${shot ? "QR saved on this phone" : "No screenshot yet"}</small></div></div>
+        <div class="actions"><label class="btn sm">Add screenshot<input class="filein" type="file" accept="image/*" onchange="A.ticketFile('${aid(id)}', this)"></label>
+        ${shot ? `<button class="btn sm" type="button" onclick="A.ticketShow('${aid(id)}')">Full screen QR</button><button class="btn sm" type="button" onclick="A.ticketDrop('${aid(id)}')">Remove</button>` : ""}</div>
+        ${url ? `<button class="qthumb" type="button" onclick="A.ticketShow('${aid(id)}')" aria-label="Show the QR full screen"><img alt="" src="${url}"></button>` : ""}</div>`;
+    }).join("");
+    return `<p class="hint">Take a screenshot of each ticket QR in the Disneyland app, then pick the picture from Photos. This phone shrinks it and locks it with a key that never leaves the phone. It is not sent to the shared plan.</p><div class="family group">${cards}</div>${ticketNote ? `<p class="hint">${esc(ticketNote)}</p>` : ""}<div class="actions"><button class="btn" type="button" onclick="A.tab('family')">Back to Family</button></div>`;
   }
 
   function renderSettings() {
@@ -931,6 +1180,9 @@
       <h2 class="sec">Live wait times</h2>
       <div class="group setgroup"><label class="tog"><div><span>Show live wait times</span><small>On the day of your visit, shows how long each line is right now.</small></div><input type="checkbox" id="liveWaits" ${liveOn() ? "checked" : ""} onchange="A.liveWaits(this.checked)"></label></div>
       <p class="hint credit"><a href="https://themeparks.wiki" target="_blank" rel="noopener">Powered by ThemeParks.wiki</a></p>
+      <h2 class="sec">Reminders</h2>
+      <div class="group setgroup"><p class="hint">A restroom reminder and a snack reminder are due about every 2 hours, on each phone separately. If the app was closed past that time, the reminder is on screen as soon as you open it. A push to a locked iPhone needs a notification server, and this planner does not have one. Allow notifications only rings while the app is open.</p><div class="actions"><button class="btn" type="button" onclick="A.askNotify()">Allow notifications</button></div></div>
+      ${local.noteMsg ? `<p class="hint">${esc(local.noteMsg)}</p>` : ""}
       <h2 class="sec">Share with your group</h2>
       <div class="group setgroup">${share}</div>
       ${local.shareMsg ? `<p class="hint">${esc(local.shareMsg)}</p>` : ""}
@@ -1040,7 +1292,7 @@
   }
 
   /* ---------- map ---------- */
-  let map = null, pinLayer, routeLayer, labelLayer, meLayer, famLayer, pins = {}, locOn = false, locFirst = false, locFly = false, focusId = null, heading = null, shown = null, compassOn = false, compassListening = false, compassMsg = "", mapMsg = "", myPos = null, lastPosPush = 0, famPos = {};
+  let map = null, pinLayer, routeLayer, labelLayer, meLayer, famLayer, svcLayer, pins = {}, svcPins = {}, locOn = false, locFirst = false, locFly = false, focusId = null, heading = null, shown = null, compassOn = false, compassListening = false, compassMsg = "", mapMsg = "", myPos = null, lastPosPush = 0, famPos = {};
   let parkLayer, streetLayer, attrib, baseMode = null, baseSwitching = 0, parkOk = 0, parkErr = 0;
   const HAS_MAP = () => !!(window.L && window.L.map); // the map library comes from a CDN and may not load
   const RETINA = !!(window.L && L.Browser && L.Browser.retina);
@@ -1091,7 +1343,8 @@
   function shortTitle(t) { let x = String(t).split(/[:(]/)[0].replace(/^Book next Lightning Lane/i, "Lightning Lane").trim(); if (x.length > 30) x = x.slice(0, 29).replace(/\s+\S*$/, "") + "…"; return x; }
   function pinHtml(item, n, st, i) {
     const badge = st === "done" ? badgeImg("check", 10) : n != null ? n : "+";
-    const label = st === "ghost" ? "" : `<small>${esc(shortTitle(item.title))}</small>`;
+    const w = waitInfo(item);
+    const label = st === "ghost" ? "" : `<small>${esc(shortTitle(item.title))}${w ? " · " + esc(w.text) : ""}</small>`;
     return `<div class="pr" style="--i:${i}"><div class="pin ${st}"><img class="shell" src="assets/map/pin.svg" alt="">${kindImg(item, 18)}<b>${badge}</b>${label}</div></div>`;
   }
   function setBase(mode, animate) {
@@ -1117,7 +1370,7 @@
   function zOf(st, sel) { return st === "cur" ? 1000 : sel ? 900 : st === "ghost" ? 0 : 100; }
   function upsertPin(id, item, n, st, i) {
     const sel = local.mapSel === id;
-    const sig = [n, st, sel].join("|");
+    const sig = [n, st, sel, (waitInfo(item) || {}).text || ""].join("|");
     const ghost = st === "ghost";
     const icon = () => L.divIcon({ className: "pinwrap" + (sel ? " sel" : "") + (ghost ? " ghost" : ""), html: pinHtml(item, n, st, i), iconSize: [46, 52], iconAnchor: [23, 50] });
     const p = pins[id];
@@ -1215,7 +1468,7 @@
       const x = famPos[p]; if (!D.PEOPLE[p] || p === local.me || new Date(x.updated_at).getTime() < cutoff) return;
       const ageMin = Math.round((Date.now() - new Date(x.updated_at).getTime()) / 60000);
       const stale = ageMin >= 10;
-      const label = ageMin >= 2 ? `${esc(D.PEOPLE[p].name)} · ${ageMin} min` : esc(D.PEOPLE[p].name);
+      const label = ageMin >= 1 ? `${esc(D.PEOPLE[p].name)}, updated ${ageMin} min ago` : `${esc(D.PEOPLE[p].name)}, just now`;
       const m = L.marker([x.lat, x.lon], { icon: L.divIcon({ className: "fam" + (stale ? " stale" : ""), html: `${avatar(p, 38)}<small>${label}</small>`, iconSize: [38, 38], iconAnchor: [19, 19] }), interactive: false, zIndexOffset: 1100 });
       m.addTo(famLayer);
     });
@@ -1253,7 +1506,7 @@
       parkLayer.on("tileload", () => { parkOk++; }); 
       parkLayer.on("tileerror", () => { parkErr++; if (baseMode === "park" && parkOk === 0 && parkErr >= 4) { mapMsg = "Disney's park map is not available right now, so this is the free street map."; setBase("street", true); } });
       attrib = L.control.attribution({ position: "topleft", prefix: false }).addTo(map);
-      routeLayer = L.layerGroup().addTo(map); labelLayer = L.layerGroup().addTo(map); pinLayer = L.layerGroup().addTo(map); famLayer = L.layerGroup().addTo(map); meLayer = L.layerGroup().addTo(map);
+      routeLayer = L.layerGroup().addTo(map); labelLayer = L.layerGroup().addTo(map); pinLayer = L.layerGroup().addTo(map); famLayer = L.layerGroup().addTo(map); meLayer = L.layerGroup().addTo(map); svcLayer = L.layerGroup().addTo(map);
       const zl = () => map.getContainer().classList.toggle("zl", map.getZoom() >= 17.4);
       map.on("zoomend", zl); zl();
       setBase(BASES[local.base] ? local.base : "park", false);
@@ -1270,7 +1523,7 @@
     const pending = R.rows.filter(r => !r.done); const curId = pending[0] && pending[0].id;
     const seen = {};
     rows.forEach((r, i) => { upsertPin(r.id, ITEMS[r.id], i + 1, r.done ? "done" : r.id === curId ? "cur" : "todo", i); seen[r.id] = 1; });
-    D.BONUS.concat(D.PLAN).filter(b => b.kind !== "food" && !b.season && D.GEO[b.id] && !seen[b.id] && !b.lock && b.id !== "nap").forEach((b, i) => { upsertPin(b.id, ITEMS[b.id], null, "ghost", rows.length + i); seen[b.id] = 1; });
+    D.BONUS.concat(D.PLAN).filter(b => b.kind !== "food" && !b.season && !b.character && D.GEO[b.id] && !seen[b.id] && !b.lock && b.id !== "nap").forEach((b, i) => { upsertPin(b.id, ITEMS[b.id], null, "ghost", rows.length + i); seen[b.id] = 1; });
     if (local.mapSel && !seen[local.mapSel] && ITEMS[local.mapSel] && D.GEO[local.mapSel]) { upsertPin(local.mapSel, ITEMS[local.mapSel], null, "ghost", rows.length); seen[local.mapSel] = 1; }
     Object.keys(pins).forEach(id => { if (!seen[id]) { pinLayer.removeLayer(pins[id].m); delete pins[id]; } });
     routeLayer.clearLayers();
@@ -1292,7 +1545,9 @@
       } else L.polyline(pts, { color: C.far, weight: 2, opacity: park ? .45 : .5, lineCap: "round", lineJoin: "round", interactive: false }).addTo(routeLayer);
     });
     drawFamily();
-    const sel = local.mapSel && ITEMS[local.mapSel] && D.GEO[local.mapSel] ? local.mapSel : null;
+    drawServices();
+    const placeHit = local.mapSel && (D.PLACES || []).find(p => p.id === local.mapSel);
+    const sel = local.mapSel && D.GEO[local.mapSel] && (ITEMS[local.mapSel] || placeHit) ? local.mapSel : null;
     const row = sel && R.rows.find(r => r.id === sel);
     const walk = R.rows.reduce((a, r) => a + (r.walk || 0), 0);
     const sh = $("#sheet"); sh.classList.toggle("open", !!sel);
@@ -1301,7 +1556,39 @@
         ${SYNC_ON ? `<div class="mehost">${local.me && D.PEOPLE[local.me] ? `<span>Sharing as <b>${esc(D.PEOPLE[local.me].name)}</b></span>` : `<span>Share your spot with the group</span>`}${who}</div>` : ""}
         ${mapMsg ? `<p class="hint">${esc(mapMsg)}</p>` : ""}
         ${compassMsg ? `<p class="hint">${esc(compassMsg)}</p>` : ""}`
+      : placeHit ? serviceSheet(placeHit)
       : row ? sheetRow(R, row, ITEMS[sel], curId) : sheetGhost(R, ITEMS[sel]);
+    const note = document.getElementById("mapnote");
+    if (note) {
+      const near = nearestRest();
+      const miss = W.unavailable ? W.unavailable() : "";
+      const where = near ? nearestRestText() : "Turn location on for the nearest restroom pin.";
+      const due = (isTheDay() || local.nowOverride != null) && (nudgeDue("nudgeRest") || nudgeDue("nudgeSnack")) ? " A restroom or snack reminder is due. Open Now." : "";
+      note.textContent = (miss ? miss + ". " : "") + where + due + (local.services === false ? "" : " Restrooms are OpenStreetMap pins. Baby Care and First Aid are pinned too. Stroller stalls are not.");
+    }
+  }
+  function serviceSheet(p) {
+    const kind = p.kind === "restroom" ? "Restroom" : p.kind === "care" ? "Baby care" : "First aid";
+    return `<div class="sh"><button class="x" type="button" onclick="A.mapSel(null)" aria-label="Close">×</button><div><p class="when">${kind}</p><h3>${esc(p.title)}</h3></div></div><p class="note">${esc(p.note || "")}</p>${p.link ? `<p class="actions"><a class="btn sm" href="${esc(p.link)}" target="_blank" rel="noopener">Official page</a></p>` : ""}`;
+  }
+  function drawServices() {
+    if (!map || !svcLayer) return;
+    if (local.services === false) {
+      Object.keys(svcPins).forEach(id => { svcLayer.removeLayer(svcPins[id]); delete svcPins[id]; });
+      return;
+    }
+    const seen = {};
+    (D.PLACES || []).forEach(p => {
+      if (!D.GEO[p.id]) return;
+      seen[p.id] = 1;
+      if (svcPins[p.id]) return;
+      const word = p.kind === "restroom" ? "WC" : p.kind === "care" ? "Baby" : "Aid";
+      const m = L.marker(D.GEO[p.id], { icon: L.divIcon({ className: "svc", html: `<b>${word}</b>`, iconSize: [40, 18], iconAnchor: [20, 9] }), zIndexOffset: 40, keyboard: false });
+      m.on("click", e => { L.DomEvent.stop(e); A.mapSel(p.id); });
+      m.addTo(svcLayer);
+      svcPins[p.id] = m;
+    });
+    Object.keys(svcPins).forEach(id => { if (!seen[id]) { svcLayer.removeLayer(svcPins[id]); delete svcPins[id]; } });
   }
 
   function homeGuide() {
@@ -1316,15 +1603,15 @@
     const nowM = now();
     const pending = R.rows.filter(r => !r.done);
     $("#clock").textContent = fmt(nowM);
-    const views = { now: renderNow, day: renderDay, eat: renderEat, family: renderFamily, settings: renderSettings };
+    const views = { now: renderNow, day: renderDay, eat: renderEat, family: renderFamily, settings: renderSettings, tickets: renderTickets };
     const isMap = local.tab === "map" && HAS_MAP();
     document.body.classList.toggle("maptab", isMap);
     $("#mapwrap").hidden = !isMap;
     if (isMap) renderMap(R);
     else if (local.tab === "map") $("#view").innerHTML = homeGuide() + `<div class="notice">The map could not load. Check your connection and refresh the page. Your plan still works on the other tabs.</div>`;
-    else $("#view").innerHTML = homeGuide() + (views[local.tab] || renderNow)(R);
-    document.querySelectorAll(".tabs button").forEach(b => { const on = b.dataset.tab === local.tab; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
-    const TITLES = { day: "The plan", eat: "Eat", family: "Family", settings: "Settings" };
+    else $("#view").innerHTML = homeGuide() + (local.tab === "now" ? "" : nudges(R)) + (views[local.tab] || renderNow)(R);
+    document.querySelectorAll(".tabs button").forEach(b => { const on = b.dataset.tab === local.tab || (local.tab === "tickets" && b.dataset.tab === "family"); b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+    const TITLES = { day: "The plan", eat: "Eat", family: "Family", settings: "Settings", tickets: "Tickets" };
     const title = TITLES[local.tab] || (D.GROUP ? D.GROUP + " day" : "Your day");
     const h = $("#heading"); if (h && h.dataset.t !== title) { h.dataset.t = title; h.innerHTML = esc(title) + '<span class="dot">.</span>'; }
     const add = $("#addbtn"); if (add) add.hidden = local.tab !== "day";
@@ -1341,7 +1628,10 @@
     if (SYNC_ON) { setInterval(pull, 5000); setInterval(pullPos, 10000); setInterval(pushPos, 10000); }
     // Skip the minute refresh while someone is typing, so a half-typed answer is not wiped.
     setInterval(() => { const a = document.activeElement; if (document.visibilityState === "visible" && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) render(); }, 60000);
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { pull(); pullPos(); relocate(); render(); } });
+    const wake = () => { if (document.visibilityState === "visible") { pull(); pullPos(); relocate(); render(); } };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("pageshow", wake);
+    window.addEventListener("focus", wake);
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();

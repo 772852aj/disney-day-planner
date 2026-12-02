@@ -125,7 +125,7 @@ window.DDK = (function () {
     { id: "buzz", kind: "ride", title: "Buzz Lightyear Astro Blasters", land: "tl", dur: 25, priority: 4, icon: "🚀", ll: true, link: att("buzz-lightyear-astro-blasters"),
       note: "Any height. Everyone gets a blaster, and you can spin the car for points." },
     { id: "autopia", kind: "ride", title: "Autopia", land: "tl", dur: 25, priority: 3, icon: "🏎️", ll: true, minInches: 32, link: att("autopia"),
-      note: "32 inches to ride with an adult. Kids love steering." },
+      note: "32 inches to ride with someone 54 inches or taller. 54 inches to ride alone. From the official height list." },
     { id: "startours", kind: "ride", title: "Star Tours", land: "tl", dur: 25, priority: 2, icon: "🛸", ll: true, minInches: 40, thrill: true, link: att("star-tours"),
       note: "40 inches. A motion simulator that can be intense for young kids." },
     { id: "space", kind: "ride", title: "Space Mountain", land: "tl", dur: 30, priority: 2, icon: "🌌", ll: true, minInches: 40, thrill: true, link: att("space-mountain"),
@@ -339,6 +339,7 @@ window.DDK = (function () {
     "h-bvstree": [33.8081, -117.91905], "h-mariachi": [33.8077, -117.9188], "h-woc": [33.806, -117.9222],
     "h-parade": [33.8107, -117.91885], "h-mstree": [33.81055, -117.91915], "h-dance": [33.81085, -117.919],
     "h-smlight": [33.8145, -117.9184], "h-smproj": [33.81435, -117.9182], "h-snow": [33.8122, -117.91885], "h-fireworks": [33.81205, -117.91915],
+    "h-fantasmic": [33.8121, -117.9207],
   };
   const LAND_GEO = { cc: [33.8121, -117.9226], ge: [33.8148, -117.9225], ms: [33.8107, -117.9190], hub: [33.8121, -117.9190], fl: [33.8139, -117.9186], ff: [33.8127, -117.9199], tt: [33.8156, -117.9189], tl: [33.8124, -117.9170], al: [33.8112, -117.9204], nos: [33.8109, -117.9214], fr: [33.8129, -117.9207],
     bvs: [33.8079, -117.919], hw: [33.8077, -117.9172], ac: [33.8066, -117.918], cl: [33.8054, -117.9188], sfs: [33.8059, -117.92], gp: [33.8077, -117.9205], pg: [33.806, -117.9222], pp: [33.8049, -117.9218] };
@@ -377,5 +378,56 @@ window.DDK = (function () {
     }
   }
 
-  return { T, parkNow, LANDS, WALK, DL, att, ent, dine, catt, cent, cdine, CATALOG, GEO, LAND_GEO, HEIGHT_BY_AGE, PARKS, parkOf };
+  /*
+    Services. Coordinates are the land pin, or a point beside a known dining pin.
+    They are not a surveyed doorway. Stroller stalls are not listed. No published stall map was found.
+  */
+  const PLACES = [
+    { id: "svc-baby-dl", kind: "care", title: "Baby Care Center", park: "disneyland", land: "ms", geo: [33.81172, -117.91855],
+      note: "Official page: end of Main Street, U.S.A., next to First Aid. A planDisney answer also puts it next to Plaza Inn. This pin is that end of the street, not a surveyed door.",
+      link: DL + "/guest-services/baby-center-lost-children/" },
+    { id: "svc-aid-dl", kind: "aid", title: "First Aid", park: "disneyland", land: "ms", geo: [33.81166, -117.9184],
+      note: "Official page: end of Main Street, U.S.A., next to the Baby Care Center. For an emergency, dial 911. This pin is that end of the street, not a surveyed door.",
+      link: DL + "/guest-services/first-aid/" },
+    { id: "svc-baby-dca", kind: "care", title: "Baby Care Center", park: "dca", land: "sfs", geo: [33.8062, -117.9199],
+      note: "Official page: next to Ghirardelli Soda Fountain and Chocolate Shop, across from the Bakery Tour in San Fransokyo Square. This pin is that square, not a surveyed door.",
+      link: DL + "/guest-services/baby-center-lost-children/" },
+    { id: "svc-aid-dca", kind: "aid", title: "First Aid", park: "dca", land: "bvs", geo: [33.80815, -117.91895],
+      note: "Official page: next to the Chamber of Commerce on Buena Vista Street. For an emergency, dial 911. This pin is the street, not a surveyed door.",
+      link: DL + "/guest-services/first-aid/" },
+  ];
+  // Guest restrooms tagged amenity=toilets on OpenStreetMap, fetched from Nominatim on 2026-12-02.
+  // Hotel, parking, Downtown Disney, and backstage rooms are left out. © OpenStreetMap contributors, ODbL.
+  const OSM_NOTE = "OpenStreetMap amenity=toilets. © OpenStreetMap contributors. Not a Disney survey. Fetched 2026-12-02.";
+  [
+    ["2947255367", "Special Accommodation Toilets", "disneyland", "ms", 33.80999, -117.91953],
+    ["133953462", "Fantasyland Theatre Restroom", "disneyland", "fl", 33.81435, -117.91852],
+    ["109193409", "Fort Wilderness Restroom", "disneyland", "fr", 33.81299, -117.92199],
+    ["506400611", "Harper's Mill Restroom", "disneyland", "fr", 33.81236, -117.92098],
+    ["1231986764", "City Hall Restrooms", "disneyland", "ms", 33.81036, -117.91943],
+    ["6499181068", "Marketplace Restroom", "disneyland", "ge", 33.81442, -117.92193],
+    ["1231986370", "New Orleans Restroom", "disneyland", "nos", 33.81098, -117.92159],
+    ["1231987053", "Space Mountain Exit Restrooms", "disneyland", "tl", 33.81136, -117.91770],
+    ["1231986590", "Innoventions Restroom", "disneyland", "tl", 33.81224, -117.91629],
+    ["1231986357", "Toontown Restroom", "disneyland", "tt", 33.81540, -117.91880],
+    ["1231987349", "Opera House Restroom", "disneyland", "ms", 33.81008, -117.91839],
+    ["1231987100", "Tiki Restrooms", "disneyland", "al", 33.81174, -117.91951],
+    ["263321293", "Grizzly Peak Airfield Restroom", "dca", "gp", 33.80800, -117.92036],
+    ["49824626", "Avengers Campus Restroom", "dca", "ac", 33.80679, -117.91812],
+    ["49824808", "Boardwalk Restroom", "dca", "pp", 33.80437, -117.92124],
+    ["168831184", "Hollywood Boulevard Restrooms", "dca", "hw", 33.80734, -117.91811],
+    ["1464488817", "Take a Break Rest Stop", "dca", "cl", 33.80616, -117.91806],
+    ["1239570205", "Golden Vine Restroom", "dca", "sfs", 33.80665, -117.91980],
+    ["1483212401", "Buena Vista Street Restroom", "dca", "bvs", 33.80845, -117.91926],
+    ["1789288823", "Cars Land Restroom", "dca", "cl", 33.80563, -117.91921],
+    ["1231834624", "Pacific Wharf Restroom", "dca", "sfs", 33.80562, -117.91975],
+    ["1785661982", "Guest Relations Restroom", "dca", "bvs", 33.80860, -117.91846],
+    ["1231987014", "Backlot Restroom", "dca", "hw", 33.80790, -117.91686],
+  ].forEach(([osm, title, park, land, lat, lon]) => {
+    PLACES.push({ id: "rr-" + osm, kind: "restroom", title, park, land, geo: [lat, lon], osm,
+      note: OSM_NOTE + " OSM node " + osm + ".",
+      link: "https://www.openstreetmap.org/node/" + osm });
+  });
+
+  return { T, parkNow, LANDS, WALK, DL, att, ent, dine, catt, cent, cdine, CATALOG, GEO, LAND_GEO, HEIGHT_BY_AGE, PARKS, parkOf, PLACES };
 })();

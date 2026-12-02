@@ -714,6 +714,7 @@ def main():
         rides = [i for i, r in enumerate(base_rows) if kinds.get(r["title"], {}).get("kind") == "ride" and not kinds[r["title"]]["ll"]]
         ll_rides = [i for i, r in enumerate(base_rows) if kinds.get(r["title"], {}).get("ll")]
         check("Empty live feed shows no wait chips and no credit link", not any(r["chips"] for r in base_rows) and page.locator("#view a[href='https://themeparks.wiki']").count() == 0)
+        check("A successful empty feed does not say waits are unavailable", page.locator("#waitmiss").count() == 0)
         ctx.close()
         i_r, i_d = rides[0], rides[1]
         R, N, DN = base_rows[i_r], base_rows[i_r + 1], base_rows[i_d]
@@ -783,7 +784,7 @@ def main():
             # The browser itself logs a line for a failed request; that is not an app error, so it is the only thing allowed through.
             real = [e for e in errs if "Failed to load resource" not in e and not (st2["cdn_offline"] and "cdnjs" in e)]
             same = [(r["title"], r["t"]) for r in rows] == [(r["title"], r["t"]) for r in base_rows]
-            check(f"Feed failure ({mode}): no wait shown, plan unchanged, no errors", feed["calls"] >= 1 and not any(r["chips"] for r in rows) and same and not real and (mode != "garbage" or not errs), "; ".join(errs[:3]))
+            check(f"Feed failure ({mode}): no wait shown, plan unchanged, no errors", feed["calls"] >= 1 and not any(r["chips"] for r in rows) and same and not real and (mode != "garbage" or not errs) and page.locator("#waitmiss").inner_text().startswith("Waits unavailable"), "; ".join(errs[:3]))
             ctx.close()
 
         # 5d. Not the visit day: the feed is never asked.
@@ -1121,6 +1122,95 @@ def main():
         check("No console or page errors during the intro", not [e for e in errs if not (st2["cdn_offline"] and "cdnjs" in e)], "; ".join(errs[:3]))
         ctx.close()
         Path(photo_file.name).unlink(missing_ok=True)
+
+        fam = dict(PROFILE, date="2026-12-04", multiPass=True, people=[
+            {"id": "p1", "name": "Aaron", "kid": False},
+            {"id": "p2", "name": "Paula", "kid": False},
+            {"id": "p3", "name": "Sky", "kid": True, "age": 6, "inches": 43},
+            {"id": "p4", "name": "Lane", "kid": True, "age": 4, "inches": 39},
+            {"id": "p5", "name": "Calvin", "kid": True, "age": 1, "inches": 30, "allergies": ["egg", "dairy"]},
+        ])
+        ctx = browser.new_context(viewport={"width": 390, "height": 844})
+        wire(ctx)
+        page = ctx.new_page()
+        errs = watch(page)
+        page.add_init_script("localStorage.setItem('dd-profile',%s);localStorage.setItem('dd-intro',String(Date.now()));" % json.dumps(json.dumps(fam)))
+        page.goto(base)
+        page.wait_for_selector(".tabs button", timeout=15000)
+        until(page, "() => !!window.A")
+        info = page.evaluate("""() => {
+          const people = DD.ALL.map(id => Object.assign({ id: id }, DD.PEOPLE[id]));
+          const find = id => DD.PLAN.concat(DD.BONUS).find(i => i.id === id);
+          const auto = DDParty.ridePlan(find('autopia'), people);
+          const indy = DDParty.ridePlan(find('indy'), people);
+          const fri = DDK.showsOn('2026-12-04').find(s => s.id === 'h-parade').times;
+          const sat = DDK.showsOn('2026-12-05').find(s => s.id === 'h-parade').times;
+          const groups = {};
+          DD.PLAN.concat(DD.BONUS).forEach(i => { const g = (DD.CHAR_GROUP && DD.CHAR_GROUP[i.id]) || i.group; if (g) groups[g] = true; });
+          const places = (DD.PLACES || []).map(p => p.kind);
+          const dcaP = Object.assign({}, DD.PROFILE, { park: 'dca', date: '2026-12-05' });
+          const dca = DDK.build(dcaP);
+          const both = dca.PLAN.concat(dca.BONUS).concat(DD.PLAN).concat(DD.BONUS);
+          const marvel = both.some(i => i.group === 'marvel');
+          return { auto: auto.conflict, indy: indy.tooShort.length, fri: fri, sat: sat, groups: Object.keys(groups).sort(),
+            care: places.indexOf('care') >= 0, aid: places.indexOf('aid') >= 0, wc: places.filter(k => k === 'restroom').length,
+            santa: DD.BONUS.some(b => b.id === 'ch-santa'), pixar: dca.BONUS.concat(dca.PLAN).some(b => b.id === 'ch-pixar'),
+            frozen: dca.BONUS.concat(dca.PLAN).some(b => b.id === 'annaelsa'), marvel: marvel };
+        }""")
+        check("Autopia tells the two adults to ride one child at a time", "one child at a time" in info["auto"], info["auto"])
+        check("Indiana Jones counts every child as too short", info["indy"] == 3, str(info["indy"]))
+        check("December 4 parade stays at 3:15 and 5:30", info["fri"] == [15 * 60 + 15, 17 * 60 + 30], str(info["fri"]))
+        check("December 5 parade uses the 12:45 and 3:00 times", info["sat"] == [12 * 60 + 45, 15 * 60], str(info["sat"]))
+        check("Friday lists Mickey and princesses, Saturday can add Frozen and Pixar, and Marvel is absent", info["groups"] == ["classics", "princess"] and info["pixar"] and info["frozen"] and not info["marvel"], str(info))
+        check("Baby care, first aid and restroom pins are in the day", info["care"] and info["aid"] and info["wc"] >= 8, str(info))
+        check("Santa can be added on December 4", info["santa"])
+        page.evaluate("A.tab('day')")
+        page.evaluate("A.openRow('matterhorn')")
+        page.wait_for_timeout(150)
+        chips = page.evaluate("""() => [...document.querySelectorAll('.rowwrap.open .whochip')].map(b => ({ name: (b.querySelector('span:not(.av)') || {}).textContent || '', no: b.classList.contains('no') }))""")
+        by = {c["name"]: c["no"] for c in chips}
+        check("Ride cards cross off the children who are too short and keep the one who is tall enough", by.get("Sky") is False and by.get("Lane") is True and by.get("Calvin") is True, str(chips))
+        page.evaluate("""() => { const id = 'matterhorn'; document.getElementById('llwin-' + id).value = '2:15-3:15'; document.getElementById('llbook-' + id).value = '9:10 am'; A.llSave(id); }""")
+        page.evaluate("A.tab('now')")
+        page.wait_for_timeout(150)
+        check("A show says when to leave", "Leave by" in page.locator("#view").inner_text() and "3:15 pm" in page.locator("#view").inner_text())
+        page.wait_for_timeout(150)
+        banner = page.locator("#llbanner").inner_text()
+        check("The Lightning Lane banner names when the next booking opens", "Open the Disneyland app to book next" in banner and "11:10 am" in banner, banner[:200])
+        page.evaluate("A.tab('tickets')")
+        page.wait_for_timeout(200)
+        shot = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+        shot.write(PNG)
+        shot.close()
+        page.locator("#view input[type=file]").first.set_input_files(shot.name)
+        until(page, "() => document.body.innerText.indexOf('QR saved') >= 0")
+        stored = page.evaluate("""async () => {
+          const st = localStorage.getItem('dd-state') || '';
+          const rows = await DDTickets.all();
+          const raw = await new Promise((ok, fail) => {
+            const req = indexedDB.open('dd-tickets');
+            req.onsuccess = () => {
+              const db = req.result;
+              const tx = db.transaction('shots', 'readonly');
+              const g = tx.objectStore('shots').get(rows[0].id);
+              g.onsuccess = () => { db.close(); ok(g.result); };
+              g.onerror = () => fail(g.error);
+            };
+            req.onerror = () => fail(req.error);
+          });
+          const city = (DD.PLACES || []).some(p => p.title === 'City Hall Restrooms' && p.osm);
+          return { leaked: st.indexOf('image/') >= 0, n: rows.length, size: rows[0] && rows[0].blob ? rows[0].blob.size : 0,
+            locked: !!(raw && raw.data && !raw.blob), city: city };
+        }""")
+        check("A ticket screenshot stays in the on-phone store and out of the shared plan", stored["n"] == 1 and stored["size"] > 20 and not stored["leaked"] and stored["locked"], str(stored))
+        check("Restrooms include the OpenStreetMap City Hall pin", stored["city"])
+        page.locator("button", has_text="Full screen QR").click()
+        page.wait_for_timeout(200)
+        check("The ticket opens full screen with a brightness hint", page.locator("#qrfull").is_visible() and "brightness" in page.locator("#qrfull").inner_text())
+        page.evaluate("A.ticketClose()")
+        check("No console or page errors on the new park-day tools", not [e for e in errs if "Failed to load resource" not in e and "cdnjs" not in e], "; ".join(errs[:3]))
+        Path(shot.name).unlink(missing_ok=True)
+        ctx.close()
 
         browser.close()
     srv.shutdown()

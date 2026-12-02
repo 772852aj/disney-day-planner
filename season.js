@@ -5019,9 +5019,12 @@
       link: ENT_DCA },
     { id: "h-parade", title: "A Christmas Fantasy Parade", park: "disneyland", land: "ms", spot: "Main Street",
       planDur: 30, arriveEarly: 20, icon: "🎅",
-      runs: run("daily", ["3:15 PM", "5:30 PM"]),
+      runs: run("daily", ["3:15 PM", "5:30 PM"]).concat([
+        { days: "daily", times: ["12:45 PM", "3:00 PM"], from: "2026-12-05", to: "2026-12-05",
+          source: "Theme Park IQ daily calendar for 2026-12-05, fetched 2026-12-02. The official calendar page showed December 2 when asked for a later date, so this day is not copied from disneyland.com." },
+      ]),
       source: "@themeparkmomlife and @getawaytoday and @happilyeverafterhardcastles, screenshots 30, 16, and 29",
-      note: "One post wondered whether Candlelight Processional on Dec 5 and 6 might move the parade. That was not shown as a fact. Check the app that day.",
+      note: "December 4 keeps the 3:15 and 5:30 times from the season posts. December 5 uses a different pair from Theme Park IQ. Confirm in the Disneyland app that morning.",
       link: ENT_DL },
     { id: "h-mstree", title: "Main Street USA Holiday Tree Lighting", park: "disneyland", land: "ms", spot: "Main Street",
       planDur: 15, arriveEarly: 15, icon: "🌟",
@@ -5043,10 +5046,22 @@
       link: ENT_DL },
     { id: "h-smproj", title: "\"it's a small world\" Holiday Clock Parade and Projection Show", park: "disneyland", land: "fl", spot: "Fantasyland",
       planDur: 15, arriveEarly: 10, icon: "🕰️",
-      runs: run("daily", ["6:15 PM", "7:00 PM", "8:00 PM", "10:00 PM", "10:45 PM"]),
+      runs: run("daily", ["6:15 PM", "7:00 PM", "8:00 PM", "10:00 PM", "10:45 PM"]).concat([
+        { days: "daily", times: ["6:30 PM", "7:00 PM", "8:00 PM", "10:00 PM", "11:00 PM", "11:45 PM"], from: "2026-12-04", to: "2026-12-04",
+          source: "Theme Park IQ daily calendar for 2026-12-04, fetched 2026-12-02" },
+        { days: "daily", times: ["6:00 PM", "7:00 PM", "8:00 PM", "10:00 PM", "11:00 PM", "11:45 PM"], from: "2026-12-05", to: "2026-12-05",
+          source: "Theme Park IQ daily calendar for 2026-12-05, fetched 2026-12-02" },
+      ]),
       source: "@themeparkmomlife and @happilyeverafterhardcastles, screenshots 35, 11, and 29",
-      note: "The first holiday-day post lists these times for Nov 13, and later posts repeat them. Confirm the day of.",
+      note: "The season list is from fan posts. December 4 and December 5 use Theme Park IQ instead, because those days differ. The official calendar on December 2, 2026 listed 6:30, 7:00, 8:00, 10:00 and 10:45. Confirm the day of.",
       link: ENT_DL },
+    { id: "h-fantasmic", title: "Fantasmic!", park: "disneyland", land: "fr", spot: "Rivers of America",
+      planDur: 30, arriveEarly: 30, icon: "🐉",
+      runs: [{ days: "daily", times: ["9:00 PM", "10:30 PM"], from: "2026-12-04", to: "2026-12-05",
+        source: "Theme Park IQ daily calendars for 2026-12-04 and 2026-12-05, fetched 2026-12-02. Not copied from the official calendar, which did not return those dates." }],
+      source: "Theme Park IQ",
+      note: "Listed for December 4 and December 5 only. Other dates are not filled in here. Confirm in the Disneyland app. The pin is Frontierland, by the river.",
+      link: ENT_DL + "fantasmic/" },
     { id: "h-snow", title: "Wintertime Enchantment of Sleeping Beauty Castle", park: "disneyland", land: "hub", spot: "Castle Hub",
       planDur: 15, arriveEarly: 15, icon: "❄️",
       runs: run("daily", ["7:30 PM", "8:30 PM"]),
@@ -5074,16 +5089,24 @@
     if (days === "sat-sun") return dow === 0 || dow === 6;
     return false;
   }
+  function spanDays(r) {
+    const a = Date.parse(r.from + "T00:00:00Z"), b = Date.parse(r.to + "T00:00:00Z");
+    return isFinite(a) && isFinite(b) ? (b - a) / 86400000 : 9999;
+  }
 
-  /* Shows that run on a calendar date, with times converted to minutes from midnight. Never inserts them into a plan. */
+  /* Shows that run on a calendar date, with times converted to minutes from midnight. Never inserts them into a plan.
+     When two runs cover the same date, the shorter range wins, so a one-day list beats the season list. */
   K.showsOn = function (dateStr) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || "")) return [];
     const dow = new Date(dateStr + "T12:00:00").getDay();
     const out = [];
     SEASON_SHOWS.forEach(show => {
-      const found = (show.runs || []).find(r => dateStr >= r.from && dateStr <= r.to && daysOk(r.days, dow));
+      const matches = (show.runs || []).filter(r => dateStr >= r.from && dateStr <= r.to && daysOk(r.days, dow));
+      matches.sort((a, b) => spanDays(a) - spanDays(b));
+      const found = matches[0];
       if (!found) return;
-      out.push(Object.assign({}, show, { times: (found.times || []).map(parseClock).filter(t => t != null), days: found.days }));
+      const note = found.note ? ((show.note ? show.note + " " : "") + found.note) : show.note;
+      out.push(Object.assign({}, show, { times: (found.times || []).map(parseClock).filter(t => t != null), days: found.days, source: found.source || show.source, note }));
     });
     return out;
   };

@@ -2,7 +2,7 @@
   Live ride waits. On the day of the visit only, this asks ThemeParks.wiki (https://themeparks.wiki, free) how long each
   line is right now, and whether a ride is down or closed. app.js shows the answers and the planner uses the standby waits.
   It asks only for the parks in the day's plan (one feed per park, so two on a hopping day).
-  Asks no more than once every 2 minutes, only while the page is on screen, and says nothing if a feed cannot be reached.
+  Asks no more than once every 2 minutes, only while the page is on screen. If a feed cannot be reached, the page says waits are unavailable and keeps the usual ride lengths.
   Waits older than 15 minutes are treated as missing, park by park. Needs a credit link wherever waits show (see app.js).
 */
 window.DDWait = (function () {
@@ -91,6 +91,7 @@ window.DDWait = (function () {
   // Per park: the answers, when they were fetched, and the newest update in that park's feed.
   const parks = {};
   let lastTry = 0, busy = false;
+  const failed = {};
   let hooks = { enabled: () => false, changed: () => { }, parks: ["disneyland"], parkOf: () => "disneyland" };
 
   // One answer per stop: its status, the standby wait in minutes (or null), and the Lightning Lane return window as [start, end] in ms (or null).
@@ -118,8 +119,9 @@ window.DDWait = (function () {
       if (!r.ok) throw new Error(r.status);
       const p = parse(await r.json()); if (!p) throw new Error("unreadable");
       parks[park] = { table: p.out, newest: p.latest, fetchedAt: Date.now() };
+      failed[park] = false;
       return true;
-    } catch (e) { return false; } /* offline or the feed is down: show nothing for that park */
+    } catch (e) { failed[park] = true; return false; } /* offline or the feed is down */
     finally { clearTimeout(timer); }
   }
   async function refresh() {
@@ -128,7 +130,7 @@ window.DDWait = (function () {
     busy = true; lastTry = Date.now();
     try {
       const got = await Promise.all((hooks.parks || ["disneyland"]).filter(k => FEEDS[k]).map(one));
-      if (got.some(Boolean)) hooks.changed();
+      if (got.length) hooks.changed();
     } finally { busy = false; }
   }
 
@@ -136,6 +138,15 @@ window.DDWait = (function () {
   const fresh = s => !!s && Date.now() - s.fetchedAt <= MAX_AGE && Date.now() - s.newest <= MAX_AGE;
   const get = id => { if (!hooks.enabled()) return null; const s = parks[hooks.parkOf(id)]; return (fresh(s) && s.table[id]) || null; };
   const standby = id => { const e = get(id); return e && e.status === "OPERATING" && e.wait != null ? e.wait : null; };
+  const PARK_NAME = { disneyland: "Disneyland", dca: "California Adventure" };
+  function unavailable() {
+    if (!hooks.enabled()) return "";
+    const want = (hooks.parks || []).filter(k => FEEDS[k]);
+    const bad = want.filter(k => failed[k] && !fresh(parks[k]));
+    if (!bad.length) return "";
+    if (bad.length === want.length) return "Waits unavailable";
+    return bad.map(k => PARK_NAME[k] || k).join(" and ") + " waits unavailable";
+  }
 
   function init(h) {
     hooks = Object.assign({ parks: ["disneyland"], parkOf: () => "disneyland" }, h);
@@ -144,5 +155,5 @@ window.DDWait = (function () {
     window.addEventListener("focus", refresh);
     refresh();
   }
-  return { FEED, FEEDS, IDS, init, refresh, get, standby };
+  return { FEED, FEEDS, IDS, init, refresh, get, standby, unavailable };
 })();
