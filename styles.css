@@ -500,7 +500,8 @@ body.park .fam small { color: #0d1131; text-shadow: 0 0 3px #fff, 0 1px 2px #fff
 .llbox input { border: 1px solid var(--field-line); background: var(--field); color: var(--ink); border-radius: 10px; padding: 8px 10px; font-size: 16px; }
 .leaveby { font-size: 13px; color: var(--gold); margin: 4px 0 0; }
 .tag.risk { color: #ffd7b0; background: rgba(180, 90, 20, .28); }
-.pool.char img { flex: none; }
+.pool.char img { flex: none; width: 36px; height: 36px; object-fit: cover; }
+.pool.char img.face { border-radius: 50%; }
 .filein { position: absolute; width: 1px; height: 1px; opacity: 0; }
 label.btn { position: relative; }
 .qthumb { border: 0; background: #fff; padding: 4px; border-radius: 8px; margin: 8px 14px 12px; }

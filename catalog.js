@@ -396,9 +396,37 @@ window.DDK = (function () {
       note: "Official page: next to the Chamber of Commerce on Buena Vista Street. For an emergency, dial 911. This pin is the street, not a surveyed door.",
       link: DL + "/guest-services/first-aid/" },
   ];
-  ["ms", "hub", "fl", "ff", "tt", "tl", "al", "nos", "fr", "cc", "ge", "bvs", "hw", "ac", "cl", "sfs", "gp", "pg", "pp"].forEach(land => {
-    PLACES.push({ id: "rr-" + land, kind: "restroom", title: "Restrooms in " + LANDS[land].name, park: LANDS[land].park, land, geo: LAND_GEO[land],
-      note: "The pin is the middle of the land, the same point the map uses for the land name. It is not a specific restroom door. Ask a cast member if you need the nearest one." });
+  // Guest restrooms tagged amenity=toilets on OpenStreetMap, fetched from Nominatim on 2026-12-02.
+  // Hotel, parking, Downtown Disney, and backstage rooms are left out. © OpenStreetMap contributors, ODbL.
+  const OSM_NOTE = "OpenStreetMap amenity=toilets. © OpenStreetMap contributors. Not a Disney survey. Fetched 2026-12-02.";
+  [
+    ["2947255367", "Special Accommodation Toilets", "disneyland", "ms", 33.80999, -117.91953],
+    ["133953462", "Fantasyland Theatre Restroom", "disneyland", "fl", 33.81435, -117.91852],
+    ["109193409", "Fort Wilderness Restroom", "disneyland", "fr", 33.81299, -117.92199],
+    ["506400611", "Harper's Mill Restroom", "disneyland", "fr", 33.81236, -117.92098],
+    ["1231986764", "City Hall Restrooms", "disneyland", "ms", 33.81036, -117.91943],
+    ["6499181068", "Marketplace Restroom", "disneyland", "ge", 33.81442, -117.92193],
+    ["1231986370", "New Orleans Restroom", "disneyland", "nos", 33.81098, -117.92159],
+    ["1231987053", "Space Mountain Exit Restrooms", "disneyland", "tl", 33.81136, -117.91770],
+    ["1231986590", "Innoventions Restroom", "disneyland", "tl", 33.81224, -117.91629],
+    ["1231986357", "Toontown Restroom", "disneyland", "tt", 33.81540, -117.91880],
+    ["1231987349", "Opera House Restroom", "disneyland", "ms", 33.81008, -117.91839],
+    ["1231987100", "Tiki Restrooms", "disneyland", "al", 33.81174, -117.91951],
+    ["263321293", "Grizzly Peak Airfield Restroom", "dca", "gp", 33.80800, -117.92036],
+    ["49824626", "Avengers Campus Restroom", "dca", "ac", 33.80679, -117.91812],
+    ["49824808", "Boardwalk Restroom", "dca", "pp", 33.80437, -117.92124],
+    ["168831184", "Hollywood Boulevard Restrooms", "dca", "hw", 33.80734, -117.91811],
+    ["1464488817", "Take a Break Rest Stop", "dca", "cl", 33.80616, -117.91806],
+    ["1239570205", "Golden Vine Restroom", "dca", "sfs", 33.80665, -117.91980],
+    ["1483212401", "Buena Vista Street Restroom", "dca", "bvs", 33.80845, -117.91926],
+    ["1789288823", "Cars Land Restroom", "dca", "cl", 33.80563, -117.91921],
+    ["1231834624", "Pacific Wharf Restroom", "dca", "sfs", 33.80562, -117.91975],
+    ["1785661982", "Guest Relations Restroom", "dca", "bvs", 33.80860, -117.91846],
+    ["1231987014", "Backlot Restroom", "dca", "hw", 33.80790, -117.91686],
+  ].forEach(([osm, title, park, land, lat, lon]) => {
+    PLACES.push({ id: "rr-" + osm, kind: "restroom", title, park, land, geo: [lat, lon], osm,
+      note: OSM_NOTE + " OSM node " + osm + ".",
+      link: "https://www.openstreetmap.org/node/" + osm });
   });
 
   return { T, parkNow, LANDS, WALK, DL, att, ent, dine, catt, cent, cdine, CATALOG, GEO, LAND_GEO, HEIGHT_BY_AGE, PARKS, parkOf, PLACES };

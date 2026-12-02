@@ -1187,9 +1187,23 @@ def main():
         stored = page.evaluate("""async () => {
           const st = localStorage.getItem('dd-state') || '';
           const rows = await DDTickets.all();
-          return { leaked: st.indexOf('image/') >= 0, n: rows.length, size: rows[0] && rows[0].blob ? rows[0].blob.size : 0 };
+          const raw = await new Promise((ok, fail) => {
+            const req = indexedDB.open('dd-tickets');
+            req.onsuccess = () => {
+              const db = req.result;
+              const tx = db.transaction('shots', 'readonly');
+              const g = tx.objectStore('shots').get(rows[0].id);
+              g.onsuccess = () => { db.close(); ok(g.result); };
+              g.onerror = () => fail(g.error);
+            };
+            req.onerror = () => fail(req.error);
+          });
+          const city = (DD.PLACES || []).some(p => p.title === 'City Hall Restrooms' && p.osm);
+          return { leaked: st.indexOf('image/') >= 0, n: rows.length, size: rows[0] && rows[0].blob ? rows[0].blob.size : 0,
+            locked: !!(raw && raw.data && !raw.blob), city: city };
         }""")
-        check("A ticket screenshot stays in the on-phone store and out of the shared plan", stored["n"] == 1 and stored["size"] > 20 and not stored["leaked"], str(stored))
+        check("A ticket screenshot stays in the on-phone store and out of the shared plan", stored["n"] == 1 and stored["size"] > 20 and not stored["leaked"] and stored["locked"], str(stored))
+        check("Restrooms include the OpenStreetMap City Hall pin", stored["city"])
         page.locator("button", has_text="Full screen QR").click()
         page.wait_for_timeout(200)
         check("The ticket opens full screen with a brightness hint", page.locator("#qrfull").is_visible() and "brightness" in page.locator("#qrfull").inner_text())

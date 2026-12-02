@@ -1,6 +1,7 @@
 /*
   Character meets the family can add. Times are included only when a page states them.
-  Marvel characters are left out on purpose. Photos of the characters are not stored here.
+  Marvel characters are left out on purpose.
+  Photos are crops from official Disneyland pages. Guests and cast members' faces are not in the saved files.
 */
 (function (K) {
   const FAQ = "https://disneyland.disney.go.com/faq/parks/disney-character-visit/";
@@ -32,4 +33,13 @@
     royalhall: "princess", annaelsa: "frozen",
   };
   K.CHAR_LABEL = { classics: "Mickey and friends", princess: "Princesses", frozen: "Frozen", pixar: "Pixar" };
+  const MICKEY_PAGE = "https://disneyland.disney.go.com/attractions/disneyland/mickeys-house/";
+  const MINNIE_PAGE = "https://disneyland.disney.go.com/attractions/disneyland/minnies-house/";
+  const JESSIE_PAGE = "https://disneyland.disney.go.com/attractions/disney-california-adventure/jessies-critter-carousel/";
+  K.CHAR_FACE = {
+    mickeyhouse: { src: "assets/characters/mickey.jpg", page: MICKEY_PAGE },
+    dcapals: { src: "assets/characters/mickey.jpg", page: MICKEY_PAGE },
+    minniehouse: { src: "assets/characters/minnie.jpg", page: MINNIE_PAGE },
+    "ch-pixar": { src: "assets/characters/jessie.jpg", page: JESSIE_PAGE },
+  };
 })(window.DDK);

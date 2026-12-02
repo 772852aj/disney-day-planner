@@ -457,8 +457,9 @@
       if (!file || !window.DDTickets) { ticketNote = "This phone cannot store the picture."; render(); return; }
       DDTickets.put(id, D.PEOPLE[id] ? D.PEOPLE[id].name : id, file).then(() => {
         if (ticketUrls[id]) { URL.revokeObjectURL(ticketUrls[id]); delete ticketUrls[id]; }
-        return DDTickets.all();
-      }).then(rows => { ticketRows = rows; ticketNote = ""; render(); }).catch(() => { ticketNote = "That picture could not be saved on this phone."; render(); });
+        ticketLoaded = true;
+        return loadTickets();
+      }).catch(ex => { ticketNote = (ex && ex.message) || "That picture could not be saved on this phone."; render(); });
     },
     ticketShow(id) {
       const shot = ticketRows.find(r => r.id === id);
@@ -957,23 +958,31 @@
   }
   function nearestRestText() {
     const hit = nearestRest();
-    if (!hit) return "Turn on location on the Map tab to see the nearest restroom pin. Each pin is the middle of a land, not a door.";
-    const dist = hit.m < 40 ? "You are in this land." : "About " + Math.round(hit.m) + " meters away.";
-    return "Closest restroom pin: " + hit.p.title + ". " + dist + " The pin is the middle of the land, not a door.";
+    if (!hit) return "Turn on location on the Map tab to see the nearest restroom. Pins are OpenStreetMap restrooms inside the parks.";
+    const dist = hit.m < 40 ? "You are next to it." : "About " + Math.round(hit.m) + " meters away.";
+    return "Closest restroom: " + hit.p.title + ". " + dist;
   }
   function snackLine(R) {
     const land = focusLand(R);
+    const calvin = D.ALL.some(id => {
+      const a = new Set((D.PEOPLE[id] && D.PEOPLE[id].allergies) || []);
+      return a.has("egg") && a.has("dairy");
+    });
     const need = groupAllergens();
     const keys = need.length ? need : ["egg", "dairy"];
     let best = null;
     foodList().filter(f => (D.PARKS || []).includes(f.park)).forEach(f => (f.items || []).forEach(it => {
-      if (!keys.every(a => it[a] === "unknown" || it[a] === "free")) return;
+      if (calvin) { if (!(window.DDK && DDK.safeForCalvin && DDK.safeForCalvin(it))) return; }
+      else if (!keys.every(k => it[k] === "unknown" || it[k] === "free")) return;
       const w = walkMin(land, f.land);
       const score = w == null ? 99 : w;
       if (!best || score < best.score) best = { f, it, score };
     }));
-    if (!best) return "No item in the notes is free of the egg and dairy warnings. Ask at a counter.";
-    return best.it.name + " at " + best.f.place + (best.score < 99 ? ", about " + best.score + " min from the current stop" : "") + ". The notes do not say it contains egg or dairy. Still ask the cast member.";
+    if (!best) return calvin
+      ? "No nearby item is on both of Disney's egg and milk lists. Ask a cast member."
+      : "No item in the notes is free of the egg and dairy warnings. Ask at a counter.";
+    const why = calvin ? "Disney lists it as free of egg and of milk. Still ask the cast member." : "The notes do not say it contains egg or dairy. Still ask the cast member.";
+    return best.it.name + " at " + best.f.place + (best.score < 99 ? ", about " + best.score + " min from the current stop" : "") + ". " + why;
   }
   const NUDGE_MS = 2 * 60 * 60 * 1000;
   function nudgeDue(key) {
@@ -1088,10 +1097,14 @@
         const on = state.order.includes(i.id) && state.statuses[i.id] !== "skipped";
         const btn = on ? `<button class="btn sm" type="button" onclick="A.remove('${aid(i.id)}')">Remove</button>` : `<button class="btn sm" type="button" onclick="A.add('${aid(i.id)}')">Add</button>`;
         const when = i.window ? "Hours are on the Disney page linked from the stop." : "No time is stored here. Check the source.";
-        return `<div class="pool char"><img src="assets/characters/${g}.svg" alt="" width="28" height="28"><span>${esc(i.title)}<small>${esc((D.LANDS[i.land] && D.LANDS[i.land].name) || "")}. ${esc(when)} Rain can cancel an outdoor meet.</small></span>${btn}</div>`;
+        const faces = (window.DDK && DDK.CHAR_FACE) || {};
+        const face = faces[i.id];
+        const img = face ? face.src : "assets/characters/" + g + ".svg";
+        const credit = face ? " Photo from the Disney page for this meet." : "";
+        return `<div class="pool char"><img class="${face ? "face" : ""}" src="${esc(img)}" alt="" width="36" height="36"><span>${esc(i.title)}<small>${esc((D.LANDS[i.land] && D.LANDS[i.land].name) || "")}. ${esc(when)}${esc(credit)} Rain can cancel an outdoor meet.</small></span>${btn}</div>`;
       }).join("")}</div>`;
     }).join("");
-    return `<h2 class="sec">Characters</h2><p class="hint">Pick who you want to see, then tap Add. Marvel characters are not listed. The drawings are simple marks, not Disney artwork.</p>${rows}<p class="hint">Sources. ${src}</p>`;
+    return `<h2 class="sec">Characters</h2><p class="hint">Pick who you want to see, then tap Add. Marvel characters are not listed. Photos are crops from Disney's pages. A meet without a photo still uses a simple mark, because the official picture showed a guest or a cast member's face.</p>${rows}<p class="hint">Sources. ${src}</p>`;
   }
 
   const ticketUrls = {};
@@ -1100,11 +1113,23 @@
     if (!ticketUrls[shot.id]) ticketUrls[shot.id] = URL.createObjectURL(shot.blob);
     return ticketUrls[shot.id];
   }
-  let ticketLoaded = false;
+  let ticketLoaded = false, ticketGen = 0;
+  function loadTickets() {
+    const gen = ++ticketGen;
+    return DDTickets.all().then(rows => {
+      if (gen !== ticketGen) return;
+      ticketRows = rows; ticketNote = "";
+      if (local.tab === "tickets") render();
+    }).catch(() => {
+      if (gen !== ticketGen) return;
+      ticketLoaded = false; ticketNote = "Tickets could not be read on this phone.";
+      if (local.tab === "tickets") render();
+    });
+  }
   function renderTickets() {
     if (!ticketLoaded && window.DDTickets) {
       ticketLoaded = true;
-      DDTickets.all().then(rows => { ticketRows = rows; if (local.tab === "tickets") render(); }).catch(() => { ticketLoaded = false; ticketNote = "Tickets could not be read on this phone."; if (local.tab === "tickets") render(); });
+      loadTickets();
     }
     const cards = D.ALL.map(id => {
       const shot = ticketRows.find(r => r.id === id);
@@ -1114,7 +1139,7 @@
         ${shot ? `<button class="btn sm" type="button" onclick="A.ticketShow('${aid(id)}')">Full screen QR</button><button class="btn sm" type="button" onclick="A.ticketDrop('${aid(id)}')">Remove</button>` : ""}</div>
         ${url ? `<button class="qthumb" type="button" onclick="A.ticketShow('${aid(id)}')" aria-label="Show the QR full screen"><img alt="" src="${url}"></button>` : ""}</div>`;
     }).join("");
-    return `<p class="hint">Take a screenshot of each ticket QR in the Disneyland app, then pick the picture from Photos. It stays on this phone and is never sent to the shared plan.</p><div class="family group">${cards}</div>${ticketNote ? `<p class="hint">${esc(ticketNote)}</p>` : ""}<div class="actions"><button class="btn" type="button" onclick="A.tab('family')">Back to Family</button></div>`;
+    return `<p class="hint">Take a screenshot of each ticket QR in the Disneyland app, then pick the picture from Photos. This phone shrinks it and locks it with a key that never leaves the phone. It is not sent to the shared plan.</p><div class="family group">${cards}</div>${ticketNote ? `<p class="hint">${esc(ticketNote)}</p>` : ""}<div class="actions"><button class="btn" type="button" onclick="A.tab('family')">Back to Family</button></div>`;
   }
 
   function renderSettings() {
@@ -1156,7 +1181,7 @@
       <div class="group setgroup"><label class="tog"><div><span>Show live wait times</span><small>On the day of your visit, shows how long each line is right now.</small></div><input type="checkbox" id="liveWaits" ${liveOn() ? "checked" : ""} onchange="A.liveWaits(this.checked)"></label></div>
       <p class="hint credit"><a href="https://themeparks.wiki" target="_blank" rel="noopener">Powered by ThemeParks.wiki</a></p>
       <h2 class="sec">Reminders</h2>
-      <div class="group setgroup"><p class="hint">A restroom reminder and a snack reminder show about every 2 hours while the planner is open, on each phone separately. A closed Home Screen app will not wake up.</p><div class="actions"><button class="btn" type="button" onclick="A.askNotify()">Allow notifications</button></div></div>
+      <div class="group setgroup"><p class="hint">A restroom reminder and a snack reminder are due about every 2 hours, on each phone separately. If the app was closed past that time, the reminder is on screen as soon as you open it. A push to a locked iPhone needs a notification server, and this planner does not have one. Allow notifications only rings while the app is open.</p><div class="actions"><button class="btn" type="button" onclick="A.askNotify()">Allow notifications</button></div></div>
       ${local.noteMsg ? `<p class="hint">${esc(local.noteMsg)}</p>` : ""}
       <h2 class="sec">Share with your group</h2>
       <div class="group setgroup">${share}</div>
@@ -1538,7 +1563,8 @@
       const near = nearestRest();
       const miss = W.unavailable ? W.unavailable() : "";
       const where = near ? nearestRestText() : "Turn location on for the nearest restroom pin.";
-      note.textContent = (miss ? miss + ". " : "") + where + (local.services === false ? "" : " Baby Care and First Aid are pinned. Stroller stalls are not. No surveyed list was found.");
+      const due = (isTheDay() || local.nowOverride != null) && (nudgeDue("nudgeRest") || nudgeDue("nudgeSnack")) ? " A restroom or snack reminder is due. Open Now." : "";
+      note.textContent = (miss ? miss + ". " : "") + where + due + (local.services === false ? "" : " Restrooms are OpenStreetMap pins. Baby Care and First Aid are pinned too. Stroller stalls are not.");
     }
   }
   function serviceSheet(p) {
@@ -1583,7 +1609,7 @@
     $("#mapwrap").hidden = !isMap;
     if (isMap) renderMap(R);
     else if (local.tab === "map") $("#view").innerHTML = homeGuide() + `<div class="notice">The map could not load. Check your connection and refresh the page. Your plan still works on the other tabs.</div>`;
-    else $("#view").innerHTML = homeGuide() + (views[local.tab] || renderNow)(R);
+    else $("#view").innerHTML = homeGuide() + (local.tab === "now" ? "" : nudges(R)) + (views[local.tab] || renderNow)(R);
     document.querySelectorAll(".tabs button").forEach(b => { const on = b.dataset.tab === local.tab || (local.tab === "tickets" && b.dataset.tab === "family"); b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
     const TITLES = { day: "The plan", eat: "Eat", family: "Family", settings: "Settings", tickets: "Tickets" };
     const title = TITLES[local.tab] || (D.GROUP ? D.GROUP + " day" : "Your day");
@@ -1602,7 +1628,10 @@
     if (SYNC_ON) { setInterval(pull, 5000); setInterval(pullPos, 10000); setInterval(pushPos, 10000); }
     // Skip the minute refresh while someone is typing, so a half-typed answer is not wiped.
     setInterval(() => { const a = document.activeElement; if (document.visibilityState === "visible" && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) render(); }, 60000);
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { pull(); pullPos(); relocate(); render(); } });
+    const wake = () => { if (document.visibilityState === "visible") { pull(); pullPos(); relocate(); render(); } };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("pageshow", wake);
+    window.addEventListener("focus", wake);
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();
