@@ -472,7 +472,7 @@
     copyInvite() { const l = A.inviteLink(); const done = () => { local.shareMsg = "Link copied. Text it to the group."; persistLocal(); render(); }; (navigator.clipboard ? navigator.clipboard.writeText(l).then(done, () => prompt("Copy this link", l)) : prompt("Copy this link", l)); },
     liveWaits(on) { local.liveWaits = !!on; persistLocal(); W.refresh(); render(); },
     setNow(v) { local.nowOverride = v; persistLocal(); render(); },
-    tab(t) { if (t !== "settings" && t !== local.tab) local.prevTab = t; if (t === "settings" && local.tab !== "settings") local.prevTab = local.tab; local.tab = t; persistLocal(); render(); window.scrollTo(0, 0); },
+    tab(t) { if (t !== "settings" && t !== local.tab) local.prevTab = t; if (t === "settings" && local.tab !== "settings") local.prevTab = local.tab; local.tab = t; persistLocal(); render(); window.scrollTo(0, 0); const w = document.querySelector(".wrap"); if (w) w.scrollTop = 0; },
     settings() { A.tab(local.tab === "settings" ? (local.prevTab && local.prevTab !== "settings" ? local.prevTab : "now") : "settings"); },
     addSheet(open) { modal = open ? { add: true } : null; renderModal(); },
     famEdit(id) { local.famOpen = local.famOpen === id ? null : id; persistLocal(); render(); },
@@ -551,7 +551,7 @@
       } finally { clearTimeout(timer); }
     },
     swapTo(id, nid) { modal = null; A.swap(id, nid); renderModal(); },
-    findOnMap(id) { if (!D.GEO[id]) return; const had = !!map; focusId = id; local.mapSel = id; local.tab = "map"; persistLocal(); render(); window.scrollTo(0, 0); if (had) setTimeout(() => focusPin(id), 80); },
+    findOnMap(id) { if (!D.GEO[id]) return; const had = !!map; focusId = id; local.mapSel = id; local.tab = "map"; persistLocal(); render(); window.scrollTo(0, 0); const w = document.querySelector(".wrap"); if (w) w.scrollTop = 0; if (had) setTimeout(() => focusPin(id), 80); },
     mapSel(id) { local.mapSel = id; persistLocal(); render(); if (id && map && D.GEO[id]) { const z = Math.max(map.getZoom(), 17); const pt = map.project(D.GEO[id], z).add([0, 120]); map.flyTo(map.unproject(pt, z), z, { duration: .6 }); } },
     mapFit() { if (map) map.flyToBounds(L.latLngBounds(Object.values(D.GEO)).pad(.06), { duration: .8 }); },
     base(m) { if (map) setBase(m, true); },

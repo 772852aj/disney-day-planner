@@ -187,9 +187,10 @@ window.DDSetup = (function () {
         <button class="btn primary" data-nav="${last ? "finish" : "next"}">${last ? "Build my day" : "Next"}</button>
       </div>`;
     window.scrollTo(0, 0);
+    root.scrollTop = 0;
     wire();
   }
-  function rerenderKeepScroll() { const y = window.scrollY; const a = document.activeElement; const key = a && a.getAttribute && a.getAttribute("data-k"); render(); window.scrollTo(0, y); if (key) { const el = root.querySelector(`[data-k="${key}"]`); if (el && el.tagName !== "SELECT") el.focus(); } }
+  function rerenderKeepScroll() { const y = root.scrollTop; const a = document.activeElement; const key = a && a.getAttribute && a.getAttribute("data-k"); render(); root.scrollTop = y; if (key) { const el = root.querySelector(`[data-k="${key}"]`); if (el && el.tagName !== "SELECT") el.focus(); } }
 
   function wire() {
     const joinBtn = document.getElementById("joinGo");

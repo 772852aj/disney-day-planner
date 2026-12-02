@@ -265,6 +265,64 @@ def main():
         }""")
         check("Eat tab lists a Disneyland counter and tells you to confirm at the counter", eat["listed"] and eat["suggested"], str(eat))
         check("Eat controls and the tab bar are at least 44px and five tabs fit", eat["h"] >= 44 and eat["w"] >= 44 and eat["th"] >= 44 and eat["n"] == 5 and not eat["overflow"], str(eat))
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.wait_for_timeout(100)
+        pinned = page.evaluate("""() => {
+          const bar = document.querySelector('.tabs');
+          const wrap = document.querySelector('.wrap');
+          const gap = () => Math.round(innerHeight - bar.getBoundingClientRect().bottom);
+          const top = () => Math.round(bar.getBoundingClientRect().top);
+          const rows = [];
+          for (const tab of ['now', 'day', 'map', 'eat', 'family']) {
+            A.tab(tab);
+            wrap.scrollTop = 0;
+            window.scrollTo(0, 0);
+            const out = {
+              tab, pos: getComputedStyle(bar).position,
+              parent: bar.offsetParent ? bar.offsetParent.tagName : '',
+              gapTop: gap(), topTop: top(),
+            };
+            const wrapMax = wrap.scrollHeight - wrap.clientHeight;
+            const docMax = document.documentElement.scrollHeight - innerHeight;
+            if (wrapMax > 40) { wrap.scrollTop = Math.round(wrapMax / 2); out.mode = 'wrap'; }
+            else if (docMax > 40) { window.scrollTo(0, Math.round(docMax / 2)); out.mode = 'doc'; }
+            else out.mode = 'short';
+            out.scrollY = window.scrollY;
+            out.wrapTop = wrap.scrollTop;
+            out.gapMid = gap();
+            out.topMid = top();
+            if (out.mode === 'wrap') wrap.scrollTop = wrap.scrollHeight;
+            else if (out.mode === 'doc') window.scrollTo(0, document.documentElement.scrollHeight);
+            out.gapBot = gap();
+            const last = document.querySelector('#view').lastElementChild;
+            const lr = last ? last.getBoundingClientRect() : null;
+            out.clear = !lr || lr.bottom <= bar.getBoundingClientRect().top + 1;
+            wrap.scrollTop = 0;
+            window.scrollTo(0, 0);
+            rows.push(out);
+          }
+          A.tab('eat');
+          return { vp: document.querySelector('meta[name=viewport]').content, rows };
+        }""")
+        bad = []
+        for row in pinned["rows"]:
+            gaps = [row["gapTop"], row["gapMid"], row["gapBot"]]
+            ok = (
+                row["pos"] == "fixed" and row["parent"] == "" and row["scrollY"] == 0
+                and row["topMid"] == row["topTop"] and all(6 <= g <= 8 for g in gaps) and row["clear"]
+                and (row["mode"] == "wrap" or row["tab"] == "map" or row["mode"] == "short")
+                and row["mode"] != "doc"
+            )
+            if row["tab"] == "eat":
+                ok = ok and row["mode"] == "wrap" and row["wrapTop"] > 0
+            if not ok:
+                bad.append(row)
+        check(
+            "The tab bar stays 6 to 8px above the bottom while each tab scrolls",
+            not bad and "viewport-fit=cover" in pinned["vp"],
+            str(bad or pinned["rows"]),
+        )
+        page.set_viewport_size({"width": 375, "height": 812})
         gear = page.evaluate("""() => { const b = document.querySelector('#setbtn'); const r = b.getBoundingClientRect(); b.click(); const open = JSON.parse(localStorage.getItem('dd-local')).tab === 'settings' && document.querySelector('#view').innerText.includes('Show live wait times');
           document.querySelector('#setbtn').click(); return { open, back: JSON.parse(localStorage.getItem('dd-local')).tab, w: r.width, h: r.height }; }""")
         check("Settings opens from the header button and the same button goes back", gear["open"] and gear["back"] == "eat" and gear["w"] >= 32, str(gear))
