@@ -8,6 +8,7 @@ Exits 1 if any check fails. The real database and the live wait feed are never c
 request is intercepted and answered locally. This copy leaves feedback disabled, so the Send feedback button must stay
 hidden and the page must make no supabase.co calls.
 """
+import base64
 import json
 import random
 import re
@@ -21,6 +22,7 @@ import zlib
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import quote
 
 from playwright.sync_api import sync_playwright
 
@@ -144,6 +146,62 @@ PROFILE = {
     "multiPass": True, "nap": {"on": True, "start": 750, "length": 60}, "lunch": 690, "dinner": 1050,
     "mustDo": ["matterhorn"], "occasion": {"type": "none", "forId": "all", "label": ""},
 }
+
+
+GROUP_SLUG = "g" + "ab" * 16  # the shape shareOn mints, so a join can be told from a new group
+GROUP_URL = "https://dxaqcbdkucnljgggrazm.supabase.co"
+GROUP_KEY = "sb_publishable_kn6A98PTF3KO627dGbc3aA_eulLX-sF"
+PLAN_BODY = json.dumps([{"state": {"profile": PROFILE}, "updated_at": "2026-12-02T12:00:00.000Z"}])
+STANDALONE = """
+Object.defineProperty(navigator, 'standalone', { configurable: true, get: () => true });
+const origMatch = window.matchMedia.bind(window);
+window.matchMedia = (q) => {
+  const s = String(q);
+  if (s.indexOf('display-mode') >= 0 && s.indexOf('standalone') >= 0) {
+    return { matches: true, media: s, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; } };
+  }
+  return origMatch(q);
+};
+"""
+
+
+def join_token(obj):
+    return base64.b64encode(json.dumps(obj, separators=(",", ":")).encode()).decode()
+
+
+def install_plan(ctx):
+    """Answer the group's plan locally. Registered after wire(), so these calls stay out of DB_CALLS."""
+    calls = []
+
+    def handler(route):
+        req = route.request
+        calls.append({"method": req.method, "url": req.url, "body": req.post_data or ""})
+        if req.method == "GET" and "disney_plan" in req.url:
+            route.fulfill(status=200, content_type="application/json", body=PLAN_BODY)
+        elif req.method == "POST":
+            route.fulfill(status=201, body="")
+        else:
+            route.fulfill(status=200, content_type="application/json", body="[]")
+
+    ctx.route(re.compile(r"https://[a-z0-9-]+\.supabase\.co/.*"), handler)
+    return calls
+
+
+def snap(page):
+    return page.evaluate("""() => {
+      const setup = document.getElementById('setup');
+      let slug = '', group = '';
+      try { slug = (JSON.parse(localStorage.getItem('dd-sync') || '{}') || {}).slug || ''; } catch (e) {}
+      try { group = (JSON.parse(localStorage.getItem('dd-profile') || '{}') || {}).groupName || ''; } catch (e) {}
+      return {
+        onSetup: !!(setup && !setup.hidden),
+        step: (document.querySelector('#setup .eyebrow') || {}).textContent || '',
+        heading: (document.getElementById('heading') || {}).textContent || '',
+        slug, group, href: location.href,
+        guide: !!document.getElementById('a2hs'),
+        join: !!document.getElementById('joinGo'),
+      };
+    }""")
 
 
 def seeded(browser, base, **kw):
@@ -382,6 +440,110 @@ def main():
         page.goto(base + "#join=" + link)
         page.wait_for_timeout(800)
         check("Invite link with a number where text belongs shows a message, not a blank page", len(page.locator("body").inner_text().strip()) > 20)
+        ctx.close()
+
+        # 2c. Home Screen. Safari and the icon do not share storage, so the invite has to stay in the address the icon saves.
+        token = join_token({"s": GROUP_SLUG, "u": GROUP_URL, "k": GROUP_KEY})
+        ctx = browser.new_context(viewport={"width": 375, "height": 812})
+        wire(ctx)
+        install_plan(ctx)
+        page = ctx.new_page()
+        page.goto(base + "#join=" + token)
+        page.wait_for_timeout(1500)
+        safari = snap(page)
+        saved = base + "?join=" + quote(token, safe="")
+        check("Opening an invite in Safari keeps the invite in the address bar", "join=" in safari["href"] and safari["slug"] == GROUP_SLUG and not safari["onSetup"], safari["href"])
+        guide_txt = page.locator("#a2hs").inner_text() if safari["guide"] else ""
+        check("Safari shows Add to Home Screen after a join", safari["guide"] and "Add to Home Screen" in guide_txt, safari["href"])
+        ctx.close()
+
+        ctx = browser.new_context(viewport={"width": 375, "height": 812})
+        wire(ctx)
+        home_calls = install_plan(ctx)
+        page = ctx.new_page()
+        page.add_init_script(STANDALONE)
+        page.goto(saved)
+        page.wait_for_timeout(1500)
+        home = snap(page)
+        check("A Home Screen launch with that address opens the shared plan from empty storage", (not home["onSetup"]) and home["slug"] == GROUP_SLUG and "Rivera" in home["heading"] and not home["guide"], str(home))
+        fresh_get = [c for c in home_calls if c["method"] == "GET" and "disney_plan" in c["url"] and GROUP_SLUG in c["url"]]
+        fresh_mint = [c for c in home_calls if c["method"] == "POST" and "disney_plan" in c["url"] and GROUP_SLUG not in c["body"]]
+        check("A Home Screen launch does not mint a new group", bool(fresh_get) and not fresh_mint, str(home_calls)[:240])
+        ctx.close()
+
+        edited = dict(PROFILE, groupName="Edited")
+        ctx = browser.new_context(viewport={"width": 375, "height": 812})
+        wire(ctx)
+        install_plan(ctx)
+        page = ctx.new_page()
+        page.add_init_script(STANDALONE)
+        page.add_init_script("localStorage.setItem('dd-profile',%s);localStorage.setItem('dd-sync',%s);localStorage.setItem('dd-state',%s);localStorage.setItem('dd-intro',String(Date.now()));" % (
+            json.dumps(json.dumps(edited)),
+            json.dumps(json.dumps({"url": GROUP_URL, "key": GROUP_KEY, "slug": GROUP_SLUG})),
+            json.dumps(json.dumps({"updatedAt": "2099-01-01T00:00:00.000Z"})),
+        ))
+        page.goto(base + "#join=" + token)
+        page.wait_for_timeout(1200)
+        again = snap(page)
+        check("Opening the icon again does not replace the plan already on the phone", again["group"] == "Edited" and again["slug"] == GROUP_SLUG and not again["onSetup"], str(again))
+        ctx.close()
+
+        local = dict(PROFILE, groupName="Local")
+        ctx = browser.new_context(viewport={"width": 375, "height": 812})
+        wire(ctx)
+        install_plan(ctx)
+        page = ctx.new_page()
+        dialogs = []
+        page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
+        page.add_init_script("localStorage.setItem('dd-profile',%s);localStorage.setItem('dd-sync',%s);localStorage.setItem('dd-intro',String(Date.now()));" % (
+            json.dumps(json.dumps(local)),
+            json.dumps(json.dumps({"url": GROUP_URL, "key": GROUP_KEY, "slug": "oldslugoldslug"})),
+        ))
+        page.goto(base + "#join=" + token)
+        page.wait_for_timeout(800)
+        kept = snap(page)
+        check("A join that would replace a saved plan asks first and keeps it when declined", len(dialogs) == 1 and "replace" in dialogs[0].lower() and kept["group"] == "Local" and kept["slug"] == "oldslugoldslug", str(dialogs) + str(kept))
+        ctx.close()
+
+        # 2d. Standalone app, empty storage, paste the group code. Must join that slug and not create one.
+        ctx = browser.new_context(viewport={"width": 375, "height": 812})
+        wire(ctx)
+        paste_calls = install_plan(ctx)
+        page = ctx.new_page()
+        errs = watch(page)
+        page.add_init_script(STANDALONE)
+        page.goto(base)
+        page.wait_for_selector("#setup .eyebrow", timeout=15000)
+        step = snap(page)
+        check("Setup step 1 offers Join my family's plan", step["onSetup"] and step["step"] == "Step 1 of 5" and step["join"], step["step"])
+        if step["join"]:
+            page.fill("#joinPaste", GROUP_SLUG)
+            page.click("#joinGo")
+            page.wait_for_timeout(1500)
+        pasted = snap(page)
+        same = pasted["slug"] == GROUP_SLUG and not pasted["onSetup"] and "Rivera" in pasted["heading"]
+        minted = [c for c in paste_calls if c["method"] == "POST" and GROUP_SLUG not in c["body"]]
+        fetched = [c for c in paste_calls if c["method"] == "GET" and "disney_plan" in c["url"] and GROUP_SLUG in c["url"]]
+        check("Pasting the group code on the Home Screen joins that group and does not create one", same and fetched and not minted, str(pasted) + " " + str(paste_calls)[:300])
+        if same:
+            page.evaluate("A.tab('settings')")
+            page.wait_for_timeout(200)
+            sharing_off = page.get_by_role("button", name="Turn sharing off").count() == 1
+        else:
+            sharing_off = False
+        check("A joined phone shows Turn sharing off, not a new group", sharing_off, pasted["heading"])
+        bare = browser.new_context(viewport={"width": 375, "height": 812})
+        wire(bare)
+        bpage = bare.new_page()
+        bpage.add_init_script("localStorage.setItem('dd-profile',%s);localStorage.setItem('dd-intro',String(Date.now()));" % json.dumps(json.dumps(PROFILE)))
+        bpage.goto(base)
+        bpage.wait_for_selector(".tabs button", timeout=15000)
+        until(bpage, "() => !!window.A")
+        bpage.evaluate("A.tab('settings')")
+        bpage.wait_for_timeout(200)
+        check("Settings offers Join my family's plan beside Turn on sharing", bpage.locator("#joinGo").count() == 1 and bpage.get_by_role("button", name="Turn on sharing").count() == 1)
+        bare.close()
+        check("No console or page errors while joining from the Home Screen", not errs, "; ".join(errs[:3]))
         ctx.close()
 
         # 3. Time zone: a New York phone at 9:00 am Pacific must show 9:00.
