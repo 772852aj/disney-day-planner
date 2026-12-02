@@ -369,7 +369,7 @@ def main():
         check("Disneyland filter shows Plaza Inn on any weekday", "Plaza Inn" in dl_food and "Pym Test Kitchen" not in dl_food, dl_food[:180])
         page.evaluate("A.eatSet('park','disneyland'); A.eatSet('calvin','on'); A.tab('eat')")
         page.wait_for_timeout(150)
-        calvin = page.evaluate("() => document.querySelector('#view').innerText")
+        calvin = page.evaluate("() => document.querySelector('#view').textContent")
         check("Safe for Calvin keeps the hot dog and drops the cheese quesadilla", "All-Beef Hot Dog" in calvin and "Safe for Calvin" in calvin and "Cheese Quesadilla" not in calvin and "allergy-friendly menu" in calvin, calvin[:240])
         page.evaluate("A.eatSet('calvin','off')")
         page.evaluate("A.eatSet('park','dca'); A.eatSet('kind','rain'); A.tab('eat')")
@@ -1151,17 +1151,21 @@ def main():
           const dcaP = Object.assign({}, DD.PROFILE, { park: 'dca', date: '2026-12-05' });
           const dca = DDK.build(dcaP);
           const both = dca.PLAN.concat(dca.BONUS).concat(DD.PLAN).concat(DD.BONUS);
-          const marvel = both.some(i => i.group === 'marvel');
+          const has = (day, id) => day.PLAN.concat(day.BONUS).some(b => b.id === id);
+          const marvel = (DD.CHARACTERS || []).concat(dca.CHARACTERS || []).some(c => c.group === 'marvel') || both.some(i => i.group === 'marvel');
+          const timed = both.some(b => b.character && b.window);
           return { auto: auto.conflict, indy: indy.tooShort.length, fri: fri, sat: sat, groups: Object.keys(groups).sort(),
             care: places.indexOf('care') >= 0, aid: places.indexOf('aid') >= 0, wc: places.filter(k => k === 'restroom').length,
-            santa: DD.BONUS.some(b => b.id === 'ch-santa'), pixar: dca.BONUS.concat(dca.PLAN).some(b => b.id === 'ch-pixar'),
-            frozen: dca.BONUS.concat(dca.PLAN).some(b => b.id === 'annaelsa'), marvel: marvel };
+            santa: has(DD, 'ch-santa'), mickey: has(DD, 'ch-mickey'), aurora: has(DD, 'ch-aurora'), woody: has(DD, 'ch-woody'),
+            jessie: has(dca, 'ch-jessie'), elsa: has(dca, 'ch-elsa'), olaf: (DD.CHARACTERS || []).some(c => c.id === 'ch-olaf' && !(c.spots || []).length),
+            url: DD.CHAR_DAY_URL, timed: timed, marvel: marvel };
         }""")
         check("Autopia tells the two adults to ride one child at a time", "one child at a time" in info["auto"], info["auto"])
         check("Indiana Jones counts every child as too short", info["indy"] == 3, str(info["indy"]))
         check("December 4 parade stays at 3:15 and 5:30", info["fri"] == [15 * 60 + 15, 17 * 60 + 30], str(info["fri"]))
         check("December 5 parade uses the 12:45 and 3:00 times", info["sat"] == [12 * 60 + 45, 15 * 60], str(info["sat"]))
-        check("Friday lists Mickey and princesses, Saturday can add Frozen and Pixar, and Marvel is absent", info["groups"] == ["classics", "princess"] and info["pixar"] and info["frozen"] and not info["marvel"], str(info))
+        check("Friday can add Mickey, a princess, Woody, and Santa, Saturday can add Jessie and Elsa, and Marvel is absent", info["mickey"] and info["aurora"] and info["woody"] and info["santa"] and info["jessie"] and info["elsa"] and not info["marvel"], str(info))
+        check("Character stops store areas, not clock times, and the day link is dated", info["olaf"] and not info["timed"] and info["url"] == "https://thishappyplace.com/characters?date=2026-12-04", str(info))
         check("Baby care, first aid and restroom pins are in the day", info["care"] and info["aid"] and info["wc"] >= 8, str(info))
         check("Santa can be added on December 4", info["santa"])
         page.evaluate("A.tab('day')")
@@ -1208,6 +1212,51 @@ def main():
         page.wait_for_timeout(200)
         check("The ticket opens full screen with a brightness hint", page.locator("#qrfull").is_visible() and "brightness" in page.locator("#qrfull").inner_text())
         page.evaluate("A.ticketClose()")
+        page.evaluate("A.tab('family')")
+        page.wait_for_timeout(200)
+        fam_ui = page.evaluate("""() => {
+          const t = document.getElementById('view').innerText;
+          return { mickey: t.indexOf('Mickey Mouse') >= 0, elsa: t.indexOf('Elsa') >= 0, santa: t.indexOf('Santa Claus') >= 0,
+            sulley: t.indexOf('Sulley') >= 0, olaf: t.indexOf('Olaf') >= 0,
+            times: [...document.querySelectorAll('#view a')].some(a => a.textContent === "Today's times"),
+            hero: /Spider-Man|Iron Man|Black Panther/.test(t) };
+        }""")
+        check("Family lists Mickey, Elsa, Santa, Sulley, and Olaf, with no Marvel name and no times before the visit", fam_ui["mickey"] and fam_ui["elsa"] and fam_ui["santa"] and fam_ui["sulley"] and fam_ui["olaf"] and not fam_ui["times"] and not fam_ui["hero"], str(fam_ui))
+        page.evaluate("A.tab('eat')")
+        page.wait_for_timeout(200)
+        eat_ui = page.evaluate("""() => {
+          const card = document.querySelector('.eatcard');
+          const before = card && !card.classList.contains('open');
+          const sub = card ? card.querySelector('.sub').textContent : '';
+          card.querySelector('.ehdmain').click();
+          const opened = document.querySelector('.eatcard').classList.contains('open');
+          const name = document.querySelector('.eatcard.open li b').textContent;
+          document.querySelector('.eatcard.open li .btn.icon').click();
+          const st = JSON.parse(localStorage.getItem('dd-state'));
+          const keys = Object.keys(st.itemFav || {});
+          A.eatSet('kind', 'favorites');
+          const favText = document.getElementById('view').innerText;
+          const placeHeart = !!document.querySelector('.eatcard .ehd .btn.icon');
+          return { before, opened, sub, name, keys, favText: favText.indexOf(name) >= 0, placeHeart, n: document.querySelectorAll('.eatcard').length };
+        }""")
+        check("Eat cards start closed and show the Calvin count", eat_ui["before"] and eat_ui["opened"] and "safe for Calvin" in eat_ui["sub"] and "favorite" in eat_ui["sub"], str(eat_ui))
+        check("A menu heart is saved in the plan and the Favorites chip keeps that item", eat_ui["keys"] and eat_ui["favText"] and eat_ui["placeHeart"] and eat_ui["n"] >= 1, str(eat_ui))
+        page.evaluate("A.tab('map')")
+        page.wait_for_selector("#mapfilt", timeout=10000)
+        page.locator("#mapfilt").click()
+        page.wait_for_timeout(200)
+        map_ui = page.evaluate("""() => {
+          const btn = document.getElementById('mapfilt');
+          const sheet = document.getElementById('mapsheet');
+          const text = sheet ? sheet.innerText : '';
+          const svg = btn ? btn.innerHTML : '';
+          return { label: btn && btn.getAttribute('aria-label'), plug: svg.indexOf('M8 4h3v6') >= 0,
+            rides: text.indexOf('Rides') >= 0, dining: text.indexOf('Dining') >= 0, snacks: text.indexOf('Snacks') >= 0,
+            shows: text.indexOf('Shows and characters') >= 0, wc: text.indexOf('Restrooms') >= 0,
+            care: text.indexOf('Baby care and first aid') >= 0, calvin: text.indexOf('Safe for Calvin') >= 0,
+            fav: text.indexOf('Favorites') >= 0, near: text.toLowerCase().indexOf('near me') >= 0, walk: text.indexOf('walking minutes') >= 0 };
+        }""")
+        check("The map filter is a filter icon and lists every layer plus Near me", map_ui["label"] == "Filter the map" and not map_ui["plug"] and map_ui["rides"] and map_ui["dining"] and map_ui["snacks"] and map_ui["shows"] and map_ui["wc"] and map_ui["care"] and map_ui["calvin"] and map_ui["fav"] and map_ui["near"] and map_ui["walk"], str(map_ui))
         check("No console or page errors on the new park-day tools", not [e for e in errs if "Failed to load resource" not in e and "cdnjs" not in e], "; ".join(errs[:3]))
         Path(shot.name).unlink(missing_ok=True)
         ctx.close()

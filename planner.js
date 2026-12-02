@@ -348,11 +348,16 @@
         note: (s.note ? s.note + " " : "") + (s.source ? "Source: " + s.source + ". " : "") + "Check the Disneyland app that morning. The length is only a gap in the plan, not a posted runtime.",
         who: ALL.slice(), season: true });
     });
-    const charToday = (K.CHARACTERS || []).filter(c => dayParks.includes(c.park) && (!c.from || P.date >= c.from) && (!c.to || P.date <= c.to));
-    charToday.forEach(c => {
+    const charRoster = (K.CHARACTERS || []).filter(c => (!c.from || P.date >= c.from) && (!c.to || P.date <= c.to));
+    const charPlaced = [];
+    charRoster.forEach(c => {
+      const where = K.charInParks ? K.charInParks(c, dayParks, first) : { spots: [], home: null };
+      if (!where.home) return;
+      charPlaced.push({ c, where });
       if (inPlan.has(c.id) || BONUS.some(b => b.id === c.id)) return;
-      BONUS.push({ id: c.id, kind: "meet", title: c.title, land: c.land, dur: c.dur || 20, priority: 3, icon: "🤝", link: c.link, window: c.window, group: c.group,
-        note: (c.note || "") + (c.source ? " Source: " + c.source + "." : ""), who: ALL.slice(), character: true });
+      const areas = K.charAreas ? K.charAreas(where.spots) : "";
+      BONUS.push({ id: c.id, kind: "meet", title: c.title, land: where.home.land, dur: 20, priority: 3, icon: "🤝", link: c.link, group: c.group,
+        note: "Usual area, not a time. " + areas + ". " + (c.source || ""), who: ALL.slice(), character: true });
     });
 
     /* ---- geo: only the parks in today's plan ---- */
@@ -362,7 +367,7 @@
     showToday.filter(s => dayParks.includes(s.park)).forEach(s => { if (GEO[s.id]) G[s.id] = GEO[s.id]; });
     const PLACES = (K.PLACES || []).filter(p => dayParks.includes(p.park));
     PLACES.forEach(p => { if (p.geo) G[p.id] = p.geo; });
-    charToday.forEach(c => { if (GEO[c.id]) G[c.id] = GEO[c.id]; else if (LAND_GEO[c.land]) G[c.id] = LAND_GEO[c.land]; });
+    charPlaced.forEach(({ c, where }) => { if (GEO[c.id]) G[c.id] = GEO[c.id]; else if (where.home && LAND_GEO[where.home.land]) G[c.id] = LAND_GEO[where.home.land]; });
     books.forEach(b => { const from = b.placeId && GEO[b.placeId]; G[b.id || "bk1"] = from || LAND_GEO[b.land]; });
     const pg = park => PARKS[park].geo;
     ["gate", "ll1", "occasion", "treat"].forEach(k => { G[k] = pg(first)[k]; });
@@ -379,7 +384,7 @@
     return {
       PROFILE: P, DAY: P.date, START: arrive, GROUP: (P.groupName || "").trim(), OCC,
       IMG: {}, T, parkNow: K.parkNow, PEOPLE, ALL, ADULTS, KIDS, LANDS, WALK, PLAN, BONUS, FOOD: K.FOOD || [], SHOWS: showToday, LL_ORDER, DL, GEO: G, LAND_GEO: LG,
-      MULTI: !!P.multiPass, PLACES, CHARACTERS: charToday, CHAR_SOURCES: K.CHAR_SOURCES || [], CHAR_GROUP: K.CHAR_GROUP || {}, CHAR_LABEL: K.CHAR_LABEL || {},
+      MULTI: !!P.multiPass, PLACES, CHARACTERS: charRoster, CHAR_DAY_URL: K.charDayUrl ? K.charDayUrl(P.date) : "", CHAR_SOURCES: K.CHAR_SOURCES || [], CHAR_GROUP: K.CHAR_GROUP || {}, CHAR_LABEL: K.CHAR_LABEL || {},
       PARKS: dayParks, FIRST: first, SECOND: second, HOP_AT: hopAt, START_LAND: PARKS[first].gate, PARK_INFO: PARKS, parkOf,
       PARK_LABEL: second ? `${PARKS[first].short} and ${PARKS[second].short}` : PARKS[first].name,
       DEFAULT_PREFS: { departure: leave, napOn: !!P.nap.on, lean: "balanced", heights: {} },
